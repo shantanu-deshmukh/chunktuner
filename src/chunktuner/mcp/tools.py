@@ -78,6 +78,19 @@ RerankerArg = Annotated[
         )
     ),
 ]
+EmbeddingModeArg = Annotated[
+    Literal["independent", "contextualized"],
+    Field(
+        description=(
+            "How dense chunk vectors are computed: 'independent' (each chunk embedded on its "
+            "own) or 'contextualized' (each chunk embedded with its whole document). With "
+            "'contextualized', 'local:<hf-model-id>' models use late chunking (needs the "
+            "optional 'late' extra and downloads the Hugging Face model); any other model must "
+            "be a contextualized LiteLLM embedding model (e.g. 'voyage/voyage-context-4'). "
+            "Not allowed with retrieval_mode 'bm25'."
+        )
+    ),
+]
 UseCache = Annotated[
     bool,
     Field(description="Use the SQLite embedding cache for real embedding models."),
@@ -142,6 +155,7 @@ def register_tools(mcp: object) -> None:
         retrieval_scope: RetrievalScopeArg = "document",
         retrieval_mode: RetrievalModeArg = "dense",
         reranker: RerankerArg = None,
+        embedding_mode: EmbeddingModeArg = "independent",
         use_cache: UseCache = True,
     ) -> dict:
         """Dry-run cost estimate or full evaluation (``DummyEmbeddingFunction`` if no model).
@@ -167,6 +181,7 @@ def register_tools(mcp: object) -> None:
                     retrieval_scope=retrieval_scope,
                     retrieval_mode=retrieval_mode,
                     reranker=reranker,
+                    embedding_mode=embedding_mode,
                     use_cache=use_cache,
                 )
                 _log_tool("evaluate_chunking", t0, True)
@@ -189,6 +204,7 @@ def register_tools(mcp: object) -> None:
         retrieval_scope: RetrievalScopeArg = "document",
         retrieval_mode: RetrievalModeArg = "dense",
         reranker: RerankerArg = None,
+        embedding_mode: EmbeddingModeArg = "independent",
         use_cache: UseCache = True,
     ) -> dict:
         """Run tuner and return ranked ``Recommendation`` (uses dummy embeddings by default).
@@ -213,6 +229,7 @@ def register_tools(mcp: object) -> None:
                     retrieval_scope=retrieval_scope,
                     retrieval_mode=retrieval_mode,
                     reranker=reranker,
+                    embedding_mode=embedding_mode,
                     use_cache=use_cache,
                 )
                 _log_tool("recommend_config", t0, True)

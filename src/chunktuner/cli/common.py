@@ -5,7 +5,7 @@ import logging
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 import yaml
@@ -20,7 +20,7 @@ from chunktuner.config import (
     WorkspaceConfig,
     load_workspace_config,
 )
-from chunktuner.models import Document
+from chunktuner.models import Document, EmbeddingMode
 
 console = Console()
 
@@ -210,6 +210,105 @@ def build_retrieval(mode: str, spec: str | None, *, yes: bool) -> Any:
     except ImportError as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from None
+
+
+EMBEDDING_MODE_HELP = (
+    "How chunks are embedded (default: embedding_mode in .autochunk.yaml, else independent): "
+    "'independent' embeds each chunk alone; 'contextualized' embeds each chunk with its whole "
+    "document (local:<hf-id> models use late chunking and need the 'late' extra; other models "
+    "must be a contextualized LiteLLM model, e.g. voyage/voyage-context-4). Not with "
+    "--retrieval-mode bm25."
+)
+
+_EMBEDDING_MODES = ("independent", "contextualized")
+DEFAULT_EMBEDDING_MODE = "independent"
+
+
+def _validate_embedding_mode(value: str | None) -> str | None:
+    if value is not None and value not in _EMBEDDING_MODES:
+        raise typer.BadParameter(f"must be one of: {', '.join(_EMBEDDING_MODES)}")
+    return value
+
+
+def embedding_mode_option() -> Any:
+    return typer.Option(
+        None,
+        "--embedding-mode",
+        callback=_validate_embedding_mode,
+        help=f"{EMBEDDING_MODE_HELP} [independent|contextualized]",
+    )
+
+
+def resolve_embedding_mode(
+    ws: WorkspaceConfig, embedding_mode: str | None, retrieval_mode: str
+) -> str:
+    """Embedding mode: flag > yaml key > independent. Exits 2 for contextualized + bm25.
+
+    ``retrieval_mode`` is the already resolved one (flag or yaml), so a conflict between a
+    yaml key and a flag is caught too.
+    """
+    mode = ws_setting(ws, "embedding_mode", embedding_mode, DEFAULT_EMBEDDING_MODE)
+    if mode == "contextualized" and retrieval_mode == "bm25":
+        typer.secho(
+            "Error: --embedding-mode contextualized cannot be used with --retrieval-mode bm25 "
+            "(bm25 makes no embedding calls); use dense or hybrid.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    return mode
+
+
+def resolve_embedding_model(ws: WorkspaceConfig, embedding_model: str | None) -> str | None:
+    """``--embedding-model`` > yaml ``embedding_model``; exits 2 on an invalid spec."""
+    from chunktuner.eval.embeddings import validate_embedding_model_spec
+
+    model = embedding_model if embedding_model is not None else ws.embedding_model
+    if not model:
+        return model
+    try:
+        validate_embedding_model_spec(model)
+    except ValueError as exc:
+        typer.secho(f"Error: --embedding-model: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    return model
+
+
+def build_embedding(
+    model: str | None,
+    mode: str,
+    *,
+    api_base: str | None,
+    api_key: str | None,
+    cache_dir: Path,
+    no_cache: bool,
+    yes: bool,
+) -> Any:
+    """Build the (cached) embedding function for ``model`` and ``mode``.
+
+    A non-local model asks for confirmation unless ``yes`` (``local:<id>`` runs locally, no
+    API cost). Exits 1 when the 'late' extra is missing and 2 on an invalid spec.
+    """
+    from chunktuner.cache.wrapped_embeddings import maybe_cache_embeddings
+    from chunktuner.eval.embeddings import embedding_from_spec, is_local_embedding_spec
+
+    if model and not is_local_embedding_spec(model) and not yes:
+        typer.confirm(
+            "Embedding model set — this will call external APIs. Continue?",
+            default=False,
+            abort=True,
+        )
+    try:
+        fn = embedding_from_spec(
+            model, cast(EmbeddingMode, mode), api_base=api_base, api_key=api_key
+        )
+    except ImportError as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    except ValueError as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    return maybe_cache_embeddings(fn, cache_dir, enabled=not no_cache)
 
 
 def warn_reranker_overflow(results: list[Any], reranker: Any) -> None:
@@ -539,12 +638,20 @@ def check_token_budget(
     yes: bool,
     retrieval_mode: str = DEFAULT_RETRIEVAL_MODE,
 ) -> None:
-    """Enforce ``max_tokens_per_run`` (only when written in the yaml; bm25 embeds nothing).
+    """Enforce ``max_tokens_per_run`` (only when written in the yaml).
+
+    Skipped for bm25 (embeds nothing) and ``local:<id>`` models (no API cost).
 
     Uses the same `CostEstimator` total (and workspace tokenizer) as ``chunk-tune estimate``.
     Over the cap: exit 1, or with ``--yes`` warn and continue.
     """
-    if "max_tokens_per_run" not in ws.model_fields_set or retrieval_mode == "bm25":
+    from chunktuner.eval.embeddings import is_local_embedding_spec
+
+    if (
+        "max_tokens_per_run" not in ws.model_fields_set
+        or retrieval_mode == "bm25"
+        or is_local_embedding_spec(embedding_model)
+    ):
         return
     from chunktuner.eval.cost_estimator import CostEstimator
 

@@ -1,13 +1,28 @@
 """Parallel vs sequential AutoTuner parity."""
 
+import sqlite3
+import sys
+import types
 from pathlib import Path
 
 import pytest
 
 from chunktuner.cache.embedding_cache import EmbeddingCache
-from chunktuner.cache.wrapped_embeddings import CachedEmbeddingFunction
+from chunktuner.cache.wrapped_embeddings import (
+    CachedContextualizedEmbeddingFunction,
+    CachedEmbeddingFunction,
+)
 from chunktuner.chunking.bootstrap import build_full_registry
-from chunktuner.eval.embeddings import DummyEmbeddingFunction
+from chunktuner.eval.contextual_embeddings import (
+    DummyContextualizedEmbeddingFunction,
+    LateChunkingEmbeddingFunction,
+    LiteLLMContextualizedEmbeddingFunction,
+)
+from chunktuner.eval.embeddings import (
+    DummyEmbeddingFunction,
+    LiteLLMEmbeddingFunction,
+    SentenceTransformerEmbeddingFunction,
+)
 from chunktuner.eval.evaluator import Evaluator
 from chunktuner.eval.rerankers import DummyReranker
 from chunktuner.eval.score_calculator import ScoreCalculator
@@ -338,3 +353,228 @@ def test_rerank_task_fields_litellm_round_trip() -> None:
         "http://x",
         "k",
     )
+
+
+def test_parallel_equals_sequential_contextualized(tmp_path: Path, monkeypatch) -> None:
+    """D12: embedding_mode="contextualized" with a contextualized Dummy reaches the worker."""
+    docs = _topic_docs(tmp_path)
+    tasks = _assert_parallel_matches_sequential(
+        docs,
+        lambda: Evaluator(
+            DummyContextualizedEmbeddingFunction(), top_k=3, embedding_mode="contextualized"
+        ),
+        monkeypatch,
+    )
+    assert tasks
+    for t in tasks:
+        assert t["embedding_mode"] == "contextualized"
+        assert t["embed_type"] == "dummy" and t["embed_contextual"] is True
+
+
+def test_parallel_equals_sequential_contextualized_process_pool(tmp_path: Path) -> None:
+    """D12: same as above through a real process pool (no monkeypatched executor)."""
+    docs = _topic_docs(tmp_path)
+    _assert_parallel_matches_sequential(
+        docs,
+        lambda: Evaluator(
+            DummyContextualizedEmbeddingFunction("dummy/ctx"),
+            top_k=3,
+            embedding_mode="contextualized",
+        ),
+    )
+
+
+def test_parallel_equals_sequential_contextualized_hybrid_rerank(tmp_path: Path) -> None:
+    """D12: contextualized + hybrid + DummyReranker survive the worker round-trip."""
+    require_extra("bm25", "bm25s")
+    docs = _topic_docs(tmp_path)
+    _assert_parallel_matches_sequential(
+        docs,
+        lambda: Evaluator(
+            DummyContextualizedEmbeddingFunction(),
+            top_k=3,
+            retrieval_mode="hybrid",
+            embedding_mode="contextualized",
+            reranker=DummyReranker(),
+            rerank_candidates=4,
+        ),
+    )
+
+
+def test_parallel_warm_cache_contextualized_sqlite(tmp_path: Path) -> None:
+    """D12: warm_cache pre-embeds chunk groups through the contextualized SQLite cache."""
+    (tmp_path / "docs").mkdir()
+    docs = _topic_docs(tmp_path / "docs")
+    db = tmp_path / "cache" / "emb.sqlite"
+    _assert_parallel_matches_sequential(
+        docs,
+        lambda: Evaluator(
+            CachedContextualizedEmbeddingFunction(
+                DummyContextualizedEmbeddingFunction(), EmbeddingCache(db, "dummy/test")
+            ),
+            top_k=3,
+            embedding_mode="contextualized",
+        ),
+    )
+    registry = build_full_registry()
+    tuner = AutoTuner(
+        registry,
+        Evaluator(
+            CachedContextualizedEmbeddingFunction(
+                DummyContextualizedEmbeddingFunction(), EmbeddingCache(db, "dummy/test")
+            ),
+            top_k=3,
+            embedding_mode="contextualized",
+        ),
+        ScoreCalculator("rag_qa"),
+    )
+    rec = tuner.recommend(
+        docs,
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        param_grid={"fixed_tokens": [{"max_tokens": 32, "overlap_tokens": 0}]},
+        baseline=False,
+        parallel=True,
+        max_workers=2,
+        warm_cache=True,
+    )
+    assert rec.ranked
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0] > 0
+
+
+def test_parallel_task_defaults_embedding_mode(fixture_docs, monkeypatch) -> None:
+    """Default Evaluator sends embedding_mode="independent" and a plain dummy backend."""
+    import chunktuner.tuner.auto_tuner as auto_tuner_mod
+
+    monkeypatch.setattr(auto_tuner_mod, "ProcessPoolExecutor", _InlinePool)
+    _InlinePool.tasks = []
+    AutoTuner(
+        build_full_registry(), Evaluator(DummyEmbeddingFunction()), ScoreCalculator("rag_qa")
+    ).recommend(
+        fixture_docs,
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        param_grid={"fixed_tokens": [{"max_tokens": 64, "overlap_tokens": 0}]},
+        parallel=True,
+        baseline=False,
+    )
+    assert _InlinePool.tasks
+    for t in _InlinePool.tasks:
+        assert t["embedding_mode"] == "independent"
+        assert t["embed_type"] == "dummy"
+        assert t["profile"] == "dummy/test"
+        assert t["embed_contextual"] is False
+
+
+class _FastTok:
+    is_fast = True
+
+    def num_special_tokens_to_add(self) -> int:
+        return 2
+
+
+def _install_fake_st(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeSentenceTransformer:
+        def __init__(self, model_name_or_path: str, device: str | None = None) -> None:
+            self.tokenizer = _FastTok()
+            self.max_seq_length = 128
+
+    mod = types.ModuleType("sentence_transformers")
+    mod.SentenceTransformer = FakeSentenceTransformer  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", mod)
+
+
+def _round_trip(fn: object) -> tuple[dict, object]:
+    from chunktuner.tuner.auto_tuner import _embed_task_fields
+    from chunktuner.tuner.mp_worker import build_embedding_backend
+
+    fields = _embed_task_fields(fn)
+    if fields["embed_type"] == "cached":
+        return fields, build_embedding_backend(fields, fields["inner_embed_type"])
+    return fields, build_embedding_backend(fields, fields["embed_type"])
+
+
+@pytest.mark.parametrize(
+    ("cls", "contextual"),
+    [(SentenceTransformerEmbeddingFunction, False), (LateChunkingEmbeddingFunction, True)],
+)
+def test_embed_task_fields_local_round_trip(monkeypatch, cls, contextual: bool) -> None:
+    _install_fake_st(monkeypatch)
+    fields, rebuilt = _round_trip(cls("org/m"))
+    assert fields == {"embed_type": "local", "embed_contextual": contextual, "embed_model": "org/m"}
+    assert type(rebuilt) is cls
+    assert rebuilt.profile_name == "local:org/m"  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    ("cls", "contextual"),
+    [(LiteLLMEmbeddingFunction, False), (LiteLLMContextualizedEmbeddingFunction, True)],
+)
+def test_embed_task_fields_litellm_round_trip(cls, contextual: bool) -> None:
+    fields, rebuilt = _round_trip(cls("voyage/voyage-context-3", api_base="http://x", api_key="k"))
+    assert fields == {
+        "embed_type": "litellm",
+        "embed_contextual": contextual,
+        "embed_model": "voyage/voyage-context-3",
+        "embed_api_base": "http://x",
+        "embed_api_key": "k",
+    }
+    assert type(rebuilt) is cls
+    assert (rebuilt.model, rebuilt.api_base, rebuilt.api_key) == (  # type: ignore[attr-defined]
+        "voyage/voyage-context-3",
+        "http://x",
+        "k",
+    )
+
+
+def test_embed_task_fields_dummy_contextualized_profile_round_trip() -> None:
+    fields, rebuilt = _round_trip(DummyContextualizedEmbeddingFunction("dummy/ctx"))
+    assert fields == {"embed_type": "dummy", "embed_contextual": True, "profile": "dummy/ctx"}
+    assert type(rebuilt) is DummyContextualizedEmbeddingFunction
+    assert rebuilt.profile_name == "dummy/ctx"  # type: ignore[attr-defined]
+
+
+def test_embed_task_fields_cached_contextualized_round_trip(tmp_path: Path) -> None:
+    cache = EmbeddingCache(tmp_path / "emb.sqlite", "voyage/voyage-context-3")
+    fn = CachedContextualizedEmbeddingFunction(
+        LiteLLMContextualizedEmbeddingFunction("voyage/voyage-context-3", api_key="k"), cache
+    )
+    fields, inner = _round_trip(fn)
+    assert fields["embed_type"] == "cached"
+    assert fields["inner_embed_type"] == "litellm"
+    assert fields["embed_contextual"] is True
+    assert fields["embed_model"] == "voyage/voyage-context-3"
+    assert fields["embed_api_key"] == "k"
+    assert fields["cache_db_path"] == str(cache.db_path)
+    assert fields["cache_model"] == "voyage/voyage-context-3"
+    assert type(inner) is LiteLLMContextualizedEmbeddingFunction
+
+
+def test_embed_task_fields_cached_dummy_keeps_legacy_keys(tmp_path: Path) -> None:
+    cache = EmbeddingCache(tmp_path / "emb.sqlite", "dummy/test")
+    fields, inner = _round_trip(CachedEmbeddingFunction(DummyEmbeddingFunction("dummy/p"), cache))
+    assert fields["embed_type"] == "cached"
+    assert fields["inner_embed_type"] == "dummy"
+    assert fields["profile"] == "dummy/p"
+    assert fields["embed_contextual"] is False
+    assert type(inner) is DummyEmbeddingFunction
+
+
+def test_embed_task_fields_unknown_class_raises() -> None:
+    from chunktuner.tuner.auto_tuner import _embed_task_fields
+
+    class MyEmbeddings:
+        profile_name = "custom"
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return [[1.0] for _ in texts]
+
+        def embed_query(self, text: str) -> list[float]:
+            return [1.0]
+
+    with pytest.raises(ValueError, match="MyEmbeddings"):
+        _embed_task_fields(MyEmbeddings())
+    cache_less = CachedEmbeddingFunction.__new__(CachedEmbeddingFunction)
+    with pytest.raises(ValueError, match="CachedEmbeddingFunction"):
+        _embed_task_fields(cache_less)

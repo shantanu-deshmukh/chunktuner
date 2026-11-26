@@ -4,7 +4,7 @@
 
 ### Does chunktuner send my documents to any server?
 
-Only if **you** configure a cloud embedding model (e.g. via `LiteLLMEmbeddingFunction`, or CLI/workspace `embedding_model` resolved to a non-empty LiteLLM id, which calls your provider). With `DummyEmbeddingFunction` (no resolved embedding model from CLI or YAML) or a local model you configure in code, scoring runs locally. The `estimate` CLI command performs a structural/token estimate and does **not** call embedding APIs.
+Only if **you** configure a cloud embedding model (e.g. via `LiteLLMEmbeddingFunction`, or CLI/workspace `embedding_model` resolved to a non-empty LiteLLM id, which calls your provider). With `DummyEmbeddingFunction` (no resolved embedding model from CLI or YAML) or a local model (`embedding_model: local:<hf-model-id>`, sentence-transformers, which downloads the model on first use; or one you configure in code), scoring runs locally. The `estimate` CLI command performs a structural/token estimate and does **not** call embedding APIs.
 
 ### How much does a real run cost?
 
@@ -12,7 +12,7 @@ Run `chunk-tune estimate ./my_docs` first — it reports token counts and a cost
 
 ### Does the CLI cache embeddings automatically?
 
-Yes, for real embedding models. `chunk-tune evaluate`, `compare` and `recommend` (and the MCP `evaluate_chunking` / `recommend_config` tools) wrap the embedding function in `CachedEmbeddingFunction`, backed by `<cache_dir>/chunktuner_cache.sqlite` (workspace `cache_dir`, default `~/.cache/chunktuner`). Cached vectors are exact copies, so results are the same with or without the cache. Pass `--no-cache` (MCP: `use_cache: false`) to turn it off. Dummy embeddings are never cached. `chunk-tune cache stats|clear` inspects or clears the database. For your own code, the library exposes `EmbeddingCache` and `CachedEmbeddingFunction` (`chunktuner.cache`); see [Python API](python_api.md).
+Yes, for real embedding models. `chunk-tune evaluate`, `compare` and `recommend` (and the MCP `evaluate_chunking` / `recommend_config` tools) wrap the embedding function in `CachedEmbeddingFunction`, backed by `<cache_dir>/chunktuner_cache.sqlite` (workspace `cache_dir`, default `~/.cache/chunktuner`). Cached vectors are exact copies, so results are the same with or without the cache. Pass `--no-cache` (MCP: `use_cache: false`) to turn it off. Dummy embeddings are never cached. With `--embedding-mode contextualized` (MCP: `embedding_mode`), vectors go to the same database under a key built from the model, the document's hash, all chunk spans of that document and the chunk's span, so a chunk is reused only when its document and chunking are unchanged. `chunk-tune cache stats|clear` inspects or clears the database. For your own code, the library exposes `EmbeddingCache` and `CachedEmbeddingFunction` (`chunktuner.cache`); see [Python API](python_api.md).
 
 ## Comparison
 

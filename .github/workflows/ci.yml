@@ -140,3 +140,5 @@ jobs:
         run: >-
           .venv-late/bin/python -m pytest -q -p no:cacheprovider
           tests/unit/test_crossencoder_api_shape.py tests/unit/test_rerankers.py
+          tests/unit/test_late_chunking_api_shape.py tests/unit/test_contextual_embeddings.py
+          tests/unit/test_embeddings_local.py

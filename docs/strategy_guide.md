@@ -58,11 +58,11 @@
 
 ## `late_chunking`
 
-- **Best for:** Nothing beyond `fixed_tokens` — this is a fixed-token fallback. True late chunking is not implemented (it is an embedding-side technique). Excluded from default tuner runs; only evaluated when named explicitly.
+- **Best for:** Nothing beyond `fixed_tokens` — this is a fixed-token fallback. True late chunking is an embedding-side technique: use `--embedding-mode contextualized` with an `--embedding-model local:<hf-model-id>` (see [CLI reference](cli_reference.md)) and any strategy. Excluded from default tuner runs; only evaluated when named explicitly.
 - **How it works:** Delegates to `fixed_tokens` with `chunk_size_tokens` / `overlap_tokens` mapping.
 - **Key parameters:** `chunk_size_tokens`, `overlap_tokens`.
 - **Performance:** Same as fixed tokens.
-- **When NOT to use:** When you specifically need document-level pooling from a compatible embedding model.
+- **When NOT to use:** When you specifically need document-level pooling from a compatible embedding model; use `--embedding-mode contextualized` instead.
 
 ## `agentic`
 

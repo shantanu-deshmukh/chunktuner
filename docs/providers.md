@@ -1,6 +1,6 @@
 # Provider configuration
 
-chunktuner routes LLM and embedding calls through [LiteLLM](https://docs.litellm.ai/), so you can use OpenAI, Anthropic, Google Gemini, Cohere, Together, Azure OpenAI, or local OpenAI-compatible servers (LM Studio, Ollama, vLLM) by choosing the right **model id** and **credentials**.
+chunktuner routes LLM and embedding calls through [LiteLLM](https://docs.litellm.ai/), so you can use OpenAI, Anthropic, Google Gemini, Cohere, Together, Azure OpenAI, or local OpenAI-compatible servers (LM Studio, Ollama, vLLM) by choosing the right **model id** and **credentials**. The exception is an embedding model written as `local:<hf-model-id>`, which runs locally with sentence-transformers (needs the `late` extra) and needs no credentials.
 
 ## Configuration surfaces
 
@@ -34,6 +34,8 @@ chunk-tune recommend ./docs \
 ```
 
 **Google Gemini** — set `GEMINI_API_KEY`, then e.g. `--embedding-model gemini/gemini-embedding-001` and `--llm-model gemini/gemini-2.0-flash`.
+
+**Local sentence-transformers** — install the `late` extra, then e.g. `--embedding-model local:<hf-model-id>`. The model is downloaded from Hugging Face on first use; there is no API cost and no confirmation prompt.
 
 **LM Studio** — start the local server, then:
 

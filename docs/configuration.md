@@ -7,7 +7,7 @@ Created in the **current directory** by `chunk-tune init`. Merged at runtime wit
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `version` | int | `1` | Schema version |
-| `embedding_model` | string or omitted | *(none)* | If non-empty, CLI `recommend` / `evaluate` / `compare` use LiteLLM for that model when you confirm (or pass `--yes`); resolution order is **`--embedding-model` CLI flag, else this field**. `chunk-tune init` writes `null` (dummy embeddings) unless you pass `-m/--model` |
+| `embedding_model` | string or omitted | *(none)* | If non-empty, CLI `recommend` / `evaluate` / `compare` use that model: `local:<hf-model-id>` runs a sentence-transformers model locally (needs the `late` extra, downloads the model; no confirmation, no `max_tokens_per_run` check, `estimate` reports $0), any other string uses LiteLLM when you confirm (or pass `--yes`). A bare `local` or `local:` is invalid; resolution order is **`--embedding-model` CLI flag, else this field**. `chunk-tune init` writes `null` (dummy embeddings) unless you pass `-m/--model` |
 | `llm_model` | string | `gpt-4o-mini` | Default LLM id for LiteLLM (agentic, generation metrics, dataset builders) |
 | `api_base` | string or null | `null` | Optional OpenAI-compatible base URL (LM Studio, Ollama, Azure, vLLM) |
 | `api_key` | string or null | `null` | Optional explicit API key; prefer `CHUNKTUNER_API_KEY` in environments where YAML should stay secret-free |
@@ -21,12 +21,13 @@ Created in the **current directory** by `chunk-tune init`. Merged at runtime wit
 | `tokenizer_encoding` | string | `cl100k_base` | tiktoken encoding for chunking, evaluation, and `analyze` / `preview` / `estimate` token counts (including the `max_tokens_per_run` check and `AutoTuner(parallel=True)` workers) |
 | `retrieval_mode` | string | `dense` | First-stage retrieval for `evaluate` / `compare` / `recommend` / `estimate` when `--retrieval-mode` is not passed: `dense`, `bm25` (no embedding calls; skips the `max_tokens_per_run` check) or `hybrid`. `bm25` and `hybrid` need the `bm25` extra |
 | `reranker` | string or null | `null` | Reranker spec used when `--reranker` is not passed: `dummy`, `local`, `local:<hf-model-id>` or a LiteLLM rerank model string (paid; key from the provider's env vars). `null` means no reranking |
+| `embedding_mode` | string | `independent` | Embedding mode used when `--embedding-mode` is not passed: `independent` (each chunk embedded on its own) or `contextualized` (each chunk embedded with its whole document: late chunking for `local:<hf-model-id>` models, otherwise a contextualized LiteLLM model such as `voyage/voyage-context-4`). `contextualized` with `retrieval_mode: bm25` exits 2 |
 
 `analyze`, `preview`, `estimate`, `evaluate`, `recommend`, `compare` and `cache` accept `--config /path/to/.autochunk.yaml` to point elsewhere.
 
 Precedence: CLI flag > key present in `.autochunk.yaml` > command default. `chunk-tune init` writes `use_case`, `max_docs: 100`, `max_tokens_per_run: 250000` and `log_level: INFO`, so in an init-created workspace those values apply.
 
-An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mode` or an empty `reranker`) makes the command exit 2 with `Error: invalid <path>: <key>: <problem>` on stderr.
+An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mode` or `embedding_mode`, an empty `reranker` or `embedding_model: local`) makes the command exit 2 with `Error: invalid <path>: <key>: <problem>` on stderr.
 
 ---
 
@@ -59,7 +60,7 @@ Logging for the library itself uses the standard `logging` module; configure han
 
 ## Provider examples (LiteLLM)
 
-The CLI wires **`LiteLLMEmbeddingFunction`** when `--embedding-model` is set. Examples:
+The CLI wires **`LiteLLMEmbeddingFunction`** when `--embedding-model` is set to anything other than `local:<hf-model-id>` (which runs locally with sentence-transformers). Examples:
 
 ```bash
 export OPENAI_API_KEY=sk-...

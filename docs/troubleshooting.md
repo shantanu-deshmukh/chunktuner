@@ -13,10 +13,15 @@ Install the matching optional extra (see `pyproject.toml` `[project.optional-dep
 | `mcp` when running `chunk-tune-mcp` | `uv add "chunktuner[mcp]"` or `uv sync --extra mcp` |
 | `bm25s` when using `--retrieval-mode bm25` or `hybrid` | `uv add "chunktuner[bm25]"` |
 | `sentence-transformers` when using `--reranker local` or `local:<hf-model-id>` | `uv add "chunktuner[late]"` |
+| `Local embeddings need the optional 'late' extra` when using `--embedding-model local:<hf-model-id>` (exit 1) | `uv add "chunktuner[late]"` |
 
 ## Authentication errors (embeddings)
 
 LiteLLM reads provider keys from standard environment variables (see [LiteLLM providers](https://docs.litellm.ai/docs/providers)). Examples: `OPENAI_API_KEY` for OpenAI. Pass `--embedding-model` on the CLI only when you intend to call a remote model, and confirm with `--yes` where the command requires it (`recommend`, `evaluate`, `compare`).
+
+## `... is not supported for contextualized mode`
+
+With `--embedding-mode contextualized`, a `local:<hf-model-id>` model is rejected when it has no fast tokenizer, reports no `max_seq_length`, or adds prompt or chat-template tokens (its token embeddings no longer line up with the document text). Use another sentence-transformers model, preferably a long-context mean-pooling one, or `--embedding-mode independent`. Any other model string is sent to LiteLLM as nested lists of chunks per document, so it must be a contextualized embedding model such as `voyage/voyage-context-4`; regular embedding models fail at the provider. `--embedding-mode contextualized` with `--retrieval-mode bm25` exits 2: use `dense` or `hybrid`.
 
 ## MCP server not visible in your host
 

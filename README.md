@@ -75,6 +75,8 @@ Other evaluation flags:
 - `--retrieval-scope document|corpus`: which ranking feeds the score's rank metrics. The default is `document`.
 - `--retrieval-mode dense|bm25|hybrid`: first-stage retrieval. `dense` (default) ranks by embeddings, `bm25` ranks lexically and makes no embedding calls, `hybrid` fuses both with reciprocal rank fusion. `bm25` and `hybrid` need the `bm25` extra.
 - `--reranker <spec>`: optional second stage that reorders the top 20 first-stage chunks per query. `dummy` (free, for tests), `local` or `local:<hf-model-id>` (local cross-encoder; needs the `late` extra and downloads the model), or any other string as a LiteLLM rerank model, e.g. `cohere/rerank-english-v3.0` (paid API; the command asks for confirmation unless you pass `--yes`).
+- `--embedding-mode independent|contextualized`: how chunks are embedded. `independent` (default) embeds each chunk on its own; `contextualized` embeds each chunk with its whole document: late chunking for `local:<hf-model-id>` models, otherwise a contextualized LiteLLM model such as `voyage/voyage-context-4`. Not allowed with `--retrieval-mode bm25` (exits 2).
+- `--embedding-model local:<hf-model-id>`: run a sentence-transformers embedding model on your machine (needs the `late` extra and downloads the model; no API cost, so no confirmation prompt).
 - `--no-cache`: turn off the embedding cache, which is on by default for real embedding models.
 - `--top-k` has no effect on metrics. Retrieval depth is a 2000-token context budget divided by the average chunk size.
 
@@ -148,7 +150,7 @@ uv run python run_benchmark.py --fixture --num-transcripts 2
 | `markdown_semantic`   | Structured Markdown docs              |
 | `pdf_structural`      | PDFs with layout regions and tables   |
 | `structural_semantic` | PDF/DOCX with mixed layout and text   |
-| `late_chunking`       | Fixed-token fallback; true late chunking not implemented (explicit only) |
+| `late_chunking`       | Fixed-token fallback (explicit only); for true late chunking use `--embedding-mode contextualized` with a `local:<hf-model-id>` model |
 | `agentic`             | High-value narrative documents (explicit only; LLM cost) |
 | `code_ast`            | Code repos (Python; other languages fall back to line windows) |
 | `code_window`         | Code baseline (sliding window)        |
@@ -175,7 +177,7 @@ Add to your `.mcp.json`:
 }
 ```
 
-Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `recommend_config`. `evaluate_chunking` and `recommend_config` accept optional `dataset_path`, `generate_dataset`, `retrieval_scope`, `retrieval_mode`, `reranker` and `use_cache` fields, and their responses include a `warnings` list. See [docs/mcp_setup.md](docs/mcp_setup.md).
+Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `recommend_config`. `evaluate_chunking` and `recommend_config` accept optional `dataset_path`, `generate_dataset`, `retrieval_scope`, `retrieval_mode`, `reranker`, `embedding_mode` and `use_cache` fields, and their responses include a `warnings` list. See [docs/mcp_setup.md](docs/mcp_setup.md).
 
 ---
 
@@ -209,7 +211,7 @@ uv add "chunktuner[ragas]"             # generation metrics (Python API only)
 uv add "chunktuner[semantic]"          # semantic chunking
 uv add "chunktuner[code]"              # AST code chunking
 uv add "chunktuner[bm25]"              # BM25 / hybrid retrieval
-uv add "chunktuner[late]"              # local cross-encoder reranker
+uv add "chunktuner[late]"              # local embeddings, late chunking, cross-encoder reranker
 uv add "chunktuner[all]"               # everything
 ```
 

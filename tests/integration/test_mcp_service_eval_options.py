@@ -228,3 +228,93 @@ def test_recommend_hybrid_with_dummy_reranker(corpus: Path) -> None:
     metrics = rec["best"]["metrics"]
     assert metrics["retrieval_mode"] == "hybrid"
     assert metrics["reranker"] == "dummy/rerank"
+
+
+def test_embedding_mode_validated(corpus: Path) -> None:
+    for kwargs in ({}, {"dry_run": True}):
+        with pytest.raises(ValueError, match="embedding_mode"):
+            evaluate_chunking_impl(str(corpus), "rag_qa", embedding_mode="late", **kwargs)
+    with pytest.raises(ValueError, match="embedding_mode"):
+        recommend_config_impl(str(corpus), "rag_qa", embedding_mode="late")
+
+
+def test_contextualized_bm25_conflict(corpus: Path) -> None:
+    for kwargs in ({}, {"dry_run": True}):
+        with pytest.raises(ValueError, match="bm25"):
+            evaluate_chunking_impl(
+                str(corpus),
+                "rag_qa",
+                embedding_mode="contextualized",
+                retrieval_mode="bm25",
+                **kwargs,
+            )
+    with pytest.raises(ValueError, match="bm25"):
+        recommend_config_impl(
+            str(corpus), "rag_qa", embedding_mode="contextualized", retrieval_mode="bm25"
+        )
+
+
+def test_bad_embedding_model_spec_is_value_error(corpus: Path) -> None:
+    for spec in ("local", "local:", "   "):
+        with pytest.raises(ValueError, match="[Ee]mbedding model spec"):
+            evaluate_chunking_impl(str(corpus), "rag_qa", embedding_model=spec, dry_run=True)
+        with pytest.raises(ValueError, match="[Ee]mbedding model spec"):
+            recommend_config_impl(str(corpus), "rag_qa", embedding_model=spec)
+
+
+def test_missing_late_extra_for_local_embeddings_is_value_error(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
+    for mode in ("independent", "contextualized"):
+        with pytest.raises(ValueError, match="'late' extra"):
+            evaluate_chunking_impl(
+                str(corpus),
+                "rag_qa",
+                strategies=["fixed_tokens"],
+                embedding_model="local:some/model",
+                embedding_mode=mode,
+            )
+
+
+def test_dry_run_local_embeddings_have_no_embedding_cost(corpus: Path) -> None:
+    est = evaluate_chunking_impl(
+        str(corpus),
+        "rag_qa",
+        dry_run=True,
+        embedding_model="local:some/model",
+        embedding_mode="contextualized",
+    )
+    assert est["total_tokens"] > 0
+    assert est["embedding_cost_usd"] == 0.0
+
+
+def test_dense_contextualized_metrics(corpus: Path) -> None:
+    out = evaluate_chunking_impl(
+        str(corpus), "rag_qa", strategies=["fixed_tokens"], embedding_mode="contextualized"
+    )
+    assert out["results"]
+    for r in out["results"]:
+        assert r["metrics"]["retrieval_mode"] == "dense"
+        assert r["metrics"]["embedding_mode"] == "contextualized"
+    plain = evaluate_chunking_impl(str(corpus), "rag_qa", strategies=["fixed_tokens"])
+    assert all(r["metrics"]["embedding_mode"] == "independent" for r in plain["results"])
+
+
+def test_recommend_hybrid_contextualized(corpus: Path) -> None:
+    from tests._extras import require_extra
+
+    require_extra("bm25", "bm25s")
+    rec = recommend_config_impl(
+        str(corpus),
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        retrieval_mode="hybrid",
+        embedding_mode="contextualized",
+    )
+    assert rec["best"]
+    metrics = rec["best"]["metrics"]
+    assert metrics["retrieval_mode"] == "hybrid"
+    assert metrics["embedding_mode"] == "contextualized"

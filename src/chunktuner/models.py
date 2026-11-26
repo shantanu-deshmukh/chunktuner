@@ -15,6 +15,10 @@ RetrievalScope = Literal["document", "corpus"]
 # First-stage retrieval: ``dense`` (embedding cosine, default), ``bm25`` (lexical, no
 # embedding calls), or ``hybrid`` (dense and BM25 rankings fused with reciprocal rank fusion).
 RetrievalMode = Literal["dense", "bm25", "hybrid"]
+# How chunk vectors are computed: ``independent`` (each chunk embedded on its own, default) or
+# ``contextualized`` (each chunk vector also sees its whole document: local late chunking or a
+# hosted contextualized-embedding API). Applies to dense and hybrid retrieval, not bm25.
+EmbeddingMode = Literal["independent", "contextualized"]
 
 
 class Document(BaseModel):
@@ -145,6 +149,9 @@ class EvalMetrics(BaseModel):
     retrieval_mode: str | None = None
     reranker: str | None = None
     reranker_overflow_ratio: float | None = None
+    # Embedding mode used for dense vectors (dense and hybrid retrieval); ``None`` for bm25
+    # and on results produced before this field existed.
+    embedding_mode: str | None = None
 
 
 class EvalResult(BaseModel):
@@ -187,6 +194,24 @@ class EmbeddingFunction(Protocol):
     def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 
     def embed_query(self, text: str) -> list[float]: ...
+
+
+@runtime_checkable
+class ContextualizedEmbeddingFunction(Protocol):
+    """Embeds chunks in the context of their whole document, and queries.
+
+    ``embed_chunk_groups`` takes ``(document text, [(start, end), ...])`` groups and returns,
+    per group, one vector per span in input order. Spans are char offsets into the document
+    text and may overlap. ``profile_name`` labels the model or dummy profile.
+    """
+
+    profile_name: str
+
+    def embed_chunk_groups(
+        self, groups: list[tuple[str, list[tuple[int, int]]]]
+    ) -> list[list[list[float]]]: ...
+
+    def embed_queries(self, texts: list[str]) -> list[list[float]]: ...
 
 
 class Reranker(Protocol):

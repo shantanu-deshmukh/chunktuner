@@ -37,6 +37,7 @@ class EvaluateBody(BaseModel):
     retrieval_scope: Literal["document", "corpus"] = "document"
     retrieval_mode: Literal["dense", "bm25", "hybrid"] = "dense"
     reranker: str | None = None
+    embedding_mode: Literal["independent", "contextualized"] = "independent"
     use_cache: bool = True
 
 
@@ -53,6 +54,7 @@ class RecommendConfigBody(BaseModel):
     retrieval_scope: Literal["document", "corpus"] = "document"
     retrieval_mode: Literal["dense", "bm25", "hybrid"] = "dense"
     reranker: str | None = None
+    embedding_mode: Literal["independent", "contextualized"] = "independent"
     use_cache: bool = True
 
 
@@ -91,6 +93,7 @@ def evaluate_chunking(body: EvaluateBody) -> dict:
             retrieval_scope=body.retrieval_scope,
             retrieval_mode=body.retrieval_mode,
             reranker=body.reranker,
+            embedding_mode=body.embedding_mode,
             use_cache=body.use_cache,
         )
     except ValueError as e:
@@ -113,6 +116,7 @@ def recommend_config(body: RecommendConfigBody) -> dict:
             retrieval_scope=body.retrieval_scope,
             retrieval_mode=body.retrieval_mode,
             reranker=body.reranker,
+            embedding_mode=body.embedding_mode,
             use_cache=body.use_cache,
         )
     except ValueError as e:

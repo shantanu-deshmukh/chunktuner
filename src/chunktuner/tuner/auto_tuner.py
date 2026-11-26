@@ -25,38 +25,74 @@ logger = logging.getLogger(__name__)
 _EXPLICIT_ONLY = frozenset({"late_chunking", "agentic"})
 
 
-def _embed_task_fields(embedding_fn: object) -> dict:
+_DUMMY_EMBED_CLASSES = {
+    "DummyEmbeddingFunction": False,
+    "DummyContextualizedEmbeddingFunction": True,
+}
+# Class name -> (embed_type, contextual). ``embed_model`` is the backend's ``.model``; for
+# ``local`` it is the Hugging Face id (the worker rebuilds ``local:<id>``).
+_SPEC_EMBED_CLASSES = {
+    "LiteLLMEmbeddingFunction": ("litellm", False),
+    "LiteLLMContextualizedEmbeddingFunction": ("litellm", True),
+    "SentenceTransformerEmbeddingFunction": ("local", False),
+    "LateChunkingEmbeddingFunction": ("local", True),
+}
+_CACHED_EMBED_CLASSES = {
+    "CachedEmbeddingFunction": False,
+    "CachedContextualizedEmbeddingFunction": True,
+}
+
+
+def _backend_task_fields(embedding_fn: object) -> dict:
+    """``embed_type`` (dummy|litellm|local), ``embed_contextual`` and what rebuilds it."""
     cls = embedding_fn.__class__.__name__
-    if cls == "LiteLLMEmbeddingFunction":
+    if cls in _DUMMY_EMBED_CLASSES:
         return {
-            "embed_type": "litellm",
+            "embed_type": "dummy",
+            "embed_contextual": _DUMMY_EMBED_CLASSES[cls],
+            "profile": getattr(embedding_fn, "profile_name", "dummy/test"),
+        }
+    if cls in _SPEC_EMBED_CLASSES:
+        embed_type, contextual = _SPEC_EMBED_CLASSES[cls]
+        out: dict = {
+            "embed_type": embed_type,
+            "embed_contextual": contextual,
             "embed_model": getattr(embedding_fn, "model", ""),
-            "embed_api_base": getattr(embedding_fn, "api_base", None),
-            "embed_api_key": getattr(embedding_fn, "api_key", None),
         }
-    if cls == "CachedEmbeddingFunction":
-        inner = getattr(embedding_fn, "_inner", None)
-        cache = getattr(embedding_fn, "_cache", None)
-        if inner is None or cache is None or not getattr(cache, "db_path", None):
-            return {
-                "embed_type": "dummy",
-                "profile": getattr(embedding_fn, "profile_name", "dummy/test"),
-            }
-        out: dict[str, str] = {
-            "embed_type": "cached",
-            "cache_db_path": str(cache.db_path),
-            "cache_model": cache.model,
-        }
-        if inner.__class__.__name__ == "LiteLLMEmbeddingFunction":
-            out["inner_embed_type"] = "litellm"
-            out["embed_model"] = getattr(inner, "model", "")
-            out["embed_api_base"] = getattr(inner, "api_base", None)
-            out["embed_api_key"] = getattr(inner, "api_key", None)
-        else:
-            out["inner_embed_type"] = "dummy"
-            out["profile"] = getattr(inner, "profile_name", "dummy/test")
+        if embed_type == "litellm":
+            out["embed_api_base"] = getattr(embedding_fn, "api_base", None)
+            out["embed_api_key"] = getattr(embedding_fn, "api_key", None)
         return out
-    return {"embed_type": "dummy", "profile": getattr(embedding_fn, "profile_name", "dummy/test")}
+    raise ValueError(
+        f"Embedding function {cls!r} cannot be sent to parallel workers; "
+        "run with parallel=False or use a built-in backend"
+    )
+
+
+def _embed_task_fields(embedding_fn: object) -> dict:
+    """Serialise an `Evaluator` embedding function for process-pool workers.
+
+    Plain backends give ``embed_type`` dummy|litellm|local; cached ones give
+    ``embed_type="cached"`` with the backend under ``inner_embed_type``. ``embed_contextual``
+    says whether the (inner) backend is contextualized. Unknown classes raise ``ValueError``.
+    """
+    cls = embedding_fn.__class__.__name__
+    if cls not in _CACHED_EMBED_CLASSES:
+        return _backend_task_fields(embedding_fn)
+    inner = getattr(embedding_fn, "_inner", None)
+    cache = getattr(embedding_fn, "_cache", None)
+    if inner is None or cache is None or not getattr(cache, "db_path", None):
+        raise ValueError(f"{cls} has no inner backend or SQLite cache to send to workers")
+    inner_fields = _backend_task_fields(inner)
+    if inner_fields["embed_contextual"] != _CACHED_EMBED_CLASSES[cls]:
+        raise ValueError(f"{cls} wraps a mismatched backend {inner.__class__.__name__!r}")
+    return {
+        **inner_fields,
+        "embed_type": "cached",
+        "inner_embed_type": inner_fields["embed_type"],
+        "cache_db_path": str(cache.db_path),
+        "cache_model": cache.model,
+    }
 
 
 def _rerank_task_fields(reranker: object | None) -> dict:
@@ -202,13 +238,22 @@ class AutoTuner:
                 jobs.append((name, dict(params)))
 
         if parallel and jobs and warm_cache:
+            contextual = self.evaluator.embedding_mode == "contextualized"
             all_texts: set[str] = set()
+            groups: list[tuple[str, list[tuple[int, int]]]] = []
             for name, params in jobs:
                 strat = self.strategies.get(name)
                 cfg = ChunkConfig(name=name, params=params)
                 for d in sampled:
-                    for c in strat.chunk(d, cfg):
-                        all_texts.add(c.text)
+                    chunks = strat.chunk(d, cfg)
+                    if contextual:
+                        if chunks:
+                            spans = [(c.start_offset, c.end_offset) for c in chunks]
+                            groups.append((d.content, spans))
+                    else:
+                        all_texts.update(c.text for c in chunks)
+            if groups:
+                self.evaluator.embedding_fn.embed_chunk_groups(groups)
             if all_texts:
                 self.evaluator.embedding_fn.embed_documents(sorted(all_texts))
 
@@ -232,6 +277,7 @@ class AutoTuner:
                         "score_retrieval_scope": self.scorer.retrieval_scope,
                         "retrieval_scope": self.evaluator.retrieval_scope,
                         "retrieval_mode": self.evaluator.retrieval_mode,
+                        "embedding_mode": self.evaluator.embedding_mode,
                         "rerank_candidates": self.evaluator.rerank_candidates,
                         "encoding_name": self.evaluator.encoding_name,
                         "context_budget_tokens": self.evaluator.context_budget_tokens,

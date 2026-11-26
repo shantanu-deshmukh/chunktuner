@@ -8,12 +8,14 @@ from chunktuner.cli.common import (
     CONFIG_HELP,
     USE_CASE_HELP,
     check_strategy_names,
+    embedding_mode_option,
     ingest_corpus,
     is_paid_reranker_spec,
     load_workspace,
     max_docs_help,
     registry_for,
     reranker_option,
+    resolve_embedding_mode,
     resolve_retrieval,
     retrieval_mode_option,
     select_supported_docs,
@@ -23,6 +25,7 @@ from chunktuner.cli.common import (
 )
 from chunktuner.config import DEFAULT_EMBEDDING_MODEL
 from chunktuner.eval.cost_estimator import CostEstimator
+from chunktuner.eval.embeddings import is_local_embedding_spec
 
 # Evaluator's default ``rerank_candidates`` (the CLI does not change it).
 RERANK_CANDIDATES = 20
@@ -56,6 +59,7 @@ def register(app: typer.Typer) -> None:
         ),
         retrieval_mode: str | None = retrieval_mode_option(),
         reranker: str | None = reranker_option(),
+        embedding_mode: str | None = embedding_mode_option(),
     ) -> None:
         """Estimate tokens, cost, and wall time (no API calls).
 
@@ -68,6 +72,7 @@ def register(app: typer.Typer) -> None:
         names = [s.strip() for s in strategies.split(",") if s.strip()]
         check_strategy_names(names, registry)
         mode, rerank_spec = resolve_retrieval(ws, retrieval_mode, reranker)
+        emb_mode = resolve_embedding_mode(ws, embedding_mode, mode)
         docs, _root = ingest_corpus(path, ws)
         # Same doc selection as evaluate/compare/recommend: skip unsupported content types
         # (warning on stderr), exit 1 if none remain, then cap at max_docs.
@@ -94,6 +99,16 @@ def register(app: typer.Typer) -> None:
                 }
             )
             notes.append("Retrieval mode bm25: no embedding calls are made.")
+        elif is_local_embedding_spec(ws.embedding_model):
+            # local:<hf-id> runs sentence-transformers on this machine: no API cost.
+            est = est.model_copy(update={"embedding_cost_usd": 0.0})
+            notes.append(f"Embedding model {ws.embedding_model}: runs locally, no API cost.")
+        if emb_mode == "contextualized":
+            notes.append(
+                "Embedding mode contextualized: each document's chunks are embedded together "
+                "(late chunking for local:<hf-id> models; a contextualized LiteLLM model "
+                "otherwise)."
+            )
         if is_paid_reranker_spec(rerank_spec):
             notes.append(
                 f"Rerank requests (est., {rerank_spec}): ~1 per eval query per config "

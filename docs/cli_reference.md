@@ -76,6 +76,7 @@ Dry-run **token, cost, and wall-time** estimates using `CostEstimator` — no AP
 | `--llm-model` | string | none | LLM to estimate for `--generate-dataset`; default is workspace `llm_model` |
 | `--retrieval-mode` | choice | `dense` (or `retrieval_mode` in YAML) | With `bm25`, embedding tokens, cost and wall time are reported as 0 and a note says no embedding calls are made |
 | `--reranker` | string | none (or `reranker` in YAML) | With a LiteLLM rerank model, adds a note estimating rerank requests (about 1 per eval query per config); they are not priced |
+| `--embedding-mode` | choice | `independent` (or `embedding_mode` in YAML) | With `contextualized`, adds a note that each document's chunks are embedded together. Exits 2 with `--retrieval-mode bm25` |
 
 ```bash
 chunk-tune estimate ./docs --strategies fixed_tokens,recursive_character
@@ -93,7 +94,7 @@ Strategy-config combinations: ...
 
 ## `chunk-tune evaluate`
 
-Runs the evaluator for each strategy × default param grid. Uses **dummy embeddings** only when both `--embedding-model` is omitted **and** `embedding_model` in the workspace YAML (from `--config` or cwd `.autochunk.yaml`) is empty or unset; otherwise `LiteLLMEmbeddingFunction` is used and you are prompted unless `--yes`. Documents whose content type a selected strategy does not support (e.g. code with the default text strategies) are skipped with a warning naming the strategies that support them; if none remain, the command exits 1.
+Runs the evaluator for each strategy × default param grid. Uses **dummy embeddings** only when both `--embedding-model` is omitted **and** `embedding_model` in the workspace YAML (from `--config` or cwd `.autochunk.yaml`) is empty or unset; otherwise a `local:<hf-model-id>` model runs locally with sentence-transformers (no prompt), and any other model string uses LiteLLM and you are prompted unless `--yes`. Documents whose content type a selected strategy does not support (e.g. code with the default text strategies) are skipped with a warning naming the strategies that support them; if none remain, the command exits 1.
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
@@ -104,7 +105,7 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 | `--top-k` | int | `5` | No effect on metrics: retrieval depth is the effective k = 2000-token context budget / avg chunk tokens |
 | `--config` | path | none | Workspace YAML |
 | `--output-format` | choice | `table` | `table`, `json`, or `yaml` |
-| `--embedding-model` | string | none | If set, overrides workspace `embedding_model`; a non-empty resolved model uses LiteLLM (prompts unless `--yes`) |
+| `--embedding-model` | string | none | If set, overrides workspace `embedding_model`. `local:<hf-model-id>` runs a sentence-transformers model locally (needs the `late` extra, downloads the model on first use; no prompt, no `max_tokens_per_run` check); any other non-empty model uses LiteLLM (prompts unless `--yes`). A bare `local` or `local:` exits 2 |
 | `--api-base` | string | none | OpenAI-compatible API base (overrides workspace / `CHUNKTUNER_API_BASE`) |
 | `--api-key` | string | none | API key for embeddings/LLM (overrides workspace / `CHUNKTUNER_API_KEY`) |
 | `--llm-model` | string | none | LiteLLM id for generation paths; default is workspace `llm_model` |
@@ -114,6 +115,7 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 | `--retrieval-scope` | choice | `document` | `document` or `corpus`: which ranking feeds the score's rank metrics (`mrr`, `recall@1`) |
 | `--retrieval-mode` | choice | `dense` (or `retrieval_mode` in YAML) | First-stage retrieval: `dense` (embeddings), `bm25` (lexical BM25, no embedding calls) or `hybrid` (dense and BM25 fused with reciprocal rank fusion, k = 60). `bm25` and `hybrid` need the `bm25` extra |
 | `--reranker` | string | none (or `reranker` in YAML) | Optional second stage that reorders the top 20 first-stage chunks of each ranking per query (one rerank call per query; effective k unchanged; token metrics use the reranked order): `dummy` (free, lexical, for tests), `local` (`cross-encoder/ms-marco-MiniLM-L6-v2`) or `local:<hf-model-id>` (local cross-encoder; needs the `late` extra, downloads the model), or any other string as a LiteLLM rerank model, e.g. `cohere/rerank-english-v3.0` (paid; prompts unless `--yes`; credentials come from the provider's env vars, not `--api-base` / `--api-key`). Warns on stderr when chunks exceed the reranker's input window |
+| `--embedding-mode` | choice | `independent` (or `embedding_mode` in YAML) | `independent` embeds each chunk on its own; `contextualized` embeds each chunk with its whole document: late chunking for `local:<hf-model-id>` models (needs the `late` extra), otherwise a contextualized LiteLLM model, e.g. `voyage/voyage-context-4`. With `--retrieval-mode bm25` the command exits 2. Missing `late` extra exits 1 |
 | `--no-cache` | bool | false | Disable the SQLite embedding cache (`cache_dir/chunktuner_cache.sqlite`); dummy embeddings are never cached |
 
 Without `--dataset` or `--generate-dataset`, a placeholder dataset is used (one query per document, whose answer is the first 200 characters) and a warning is printed on stderr.
@@ -122,6 +124,7 @@ Without `--dataset` or `--generate-dataset`, a placeholder dataset is used (one 
 chunk-tune evaluate ./samples --output-format json
 chunk-tune evaluate ./samples --dataset questions.yaml --retrieval-scope corpus
 chunk-tune evaluate ./samples --dataset questions.yaml --retrieval-mode hybrid --reranker local
+chunk-tune evaluate ./samples --dataset questions.yaml --embedding-model local:<hf-model-id> --embedding-mode contextualized
 ```
 
 ```text
@@ -150,7 +153,7 @@ Full **AutoTuner** grid over strategies and default (or filtered) param grids; p
 | `--llm-model` | string | none | Same as `evaluate` |
 | `--yes` | bool | false | Skip paid-call confirmation |
 | `--no-baseline` | bool | false | Skip the baseline run (`fixed_tokens` 512/0, or `code_window` 512/0 for code) |
-| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--no-cache` | | | Same as `evaluate` |
+| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--embedding-mode`, `--no-cache` | | | Same as `evaluate` |
 
 ```bash
 chunk-tune recommend ./samples --no-baseline
@@ -176,7 +179,7 @@ Side-by-side comparison using the **first** default param set per strategy. Rich
 | `--api-key` | string | none | Same as `evaluate` |
 | `--llm-model` | string | none | Same as `evaluate` |
 | `--yes` | bool | false | Skip confirmation |
-| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--no-cache` | | | Same as `evaluate` |
+| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--embedding-mode`, `--no-cache` | | | Same as `evaluate` |
 
 ```bash
 chunk-tune compare ./samples --strategies fixed_tokens,recursive_character --report cmp.md
@@ -229,7 +232,7 @@ Chunks: ...
 
 ### `chunk-tune cache clear`
 
-Same flags as `stats`. Without `--model`, clears all embedding and chunk rows for the resolved database; with `--model`, clears only that model's embedding rows (chunk rows and rows written before 0.3 are kept).
+Same flags as `stats`. Without `--model`, clears all embedding and chunk rows for the resolved database; with `--model`, clears only that model's embedding rows, including its `--embedding-mode contextualized` vectors (chunk rows and rows written before 0.3 are kept).
 
 ```bash
 chunk-tune cache clear --model text-embedding-3-small

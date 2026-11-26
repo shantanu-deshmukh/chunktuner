@@ -72,6 +72,8 @@ def _rename_key(d: dict[str, Any], old: str, new: str) -> dict[str, Any]:
 CORPUS_SCOPE_METRIC_KEYS = ("corpus_recall_at_k", "corpus_mrr", "corpus_ndcg_at_k")
 # D17: new optional retrieval-pipeline fields on EvalMetrics (not in the recorded baseline).
 RETRIEVAL_PIPELINE_METRIC_KEYS = ("retrieval_mode", "reranker", "reranker_overflow_ratio")
+# D12: new optional embedding-mode field on EvalMetrics (not in the recorded baseline).
+EMBEDDING_MODE_METRIC_KEYS = ("embedding_mode",)
 
 
 def _normalize_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
@@ -85,6 +87,9 @@ def _normalize_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
         # D17: retrieval pipeline fields — the default (dense, no reranker) path is unchanged,
         # so only these new keys differ; strip them before comparing.
         for key in RETRIEVAL_PIPELINE_METRIC_KEYS:
+            entry["metrics"].pop(key, None)
+        # D12: embedding mode — the default (independent) path is unchanged; strip the key.
+        for key in EMBEDDING_MODE_METRIC_KEYS:
             entry["metrics"].pop(key, None)
     # D20: code recommend is compared structurally, not exactly (see _apply_known_changes).
     snap["recommend"].pop("code", None)

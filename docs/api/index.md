@@ -23,6 +23,7 @@ Module-level API generated from docstrings. For usage patterns, see [Python API]
 - [`chunktuner.eval.ragas_bridge`](eval/ragas_bridge.md)
 - [`chunktuner.eval.lexical`](eval/lexical.md)
 - [`chunktuner.eval.rerankers`](eval/rerankers.md)
+- [`chunktuner.eval.contextual_embeddings`](eval/contextual_embeddings.md)
 - [`chunktuner.ingestion.file_ingestor`](ingestion/file_ingestor.md)
 - [`chunktuner.ingestion.url_ingestor`](ingestion/url_ingestor.md)
 - [`chunktuner.ingestion.repo_ingestor`](ingestion/repo_ingestor.md)

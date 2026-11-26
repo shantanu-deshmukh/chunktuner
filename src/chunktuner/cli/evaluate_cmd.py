@@ -6,7 +6,6 @@ from typing import cast
 import typer
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
-from chunktuner.cache.wrapped_embeddings import maybe_cache_embeddings
 from chunktuner.cli.common import (
     CONFIG_HELP,
     DATASET_HELP,
@@ -15,15 +14,19 @@ from chunktuner.cli.common import (
     NO_CACHE_HELP,
     TOP_K_HELP,
     USE_CASE_HELP,
+    build_embedding,
     build_retrieval,
     check_dataset_flags,
     check_strategy_names,
     check_token_budget,
+    embedding_mode_option,
     ingest_corpus,
     load_workspace,
     max_docs_help,
     registry_for,
     reranker_option,
+    resolve_embedding_mode,
+    resolve_embedding_model,
     resolve_eval_dataset,
     resolve_retrieval,
     retrieval_mode_option,
@@ -37,11 +40,10 @@ from chunktuner.config import (
     resolve_provider_config,
     workspace_cache_dir,
 )
-from chunktuner.eval.embeddings import DummyEmbeddingFunction, LiteLLMEmbeddingFunction
 from chunktuner.eval.evaluator import Evaluator
 from chunktuner.eval.score_calculator import ScoreCalculator
 from chunktuner.ingestion.file_ingestor import FileIngestor
-from chunktuner.models import ChunkConfig, RetrievalMode, RetrievalScope, UseCase
+from chunktuner.models import ChunkConfig, EmbeddingMode, RetrievalMode, RetrievalScope, UseCase
 
 
 def register(app: typer.Typer) -> None:
@@ -89,6 +91,7 @@ def register(app: typer.Typer) -> None:
         retrieval_scope: str = retrieval_scope_option(),
         retrieval_mode: str | None = retrieval_mode_option(),
         reranker: str | None = reranker_option(),
+        embedding_mode: str | None = embedding_mode_option(),
         no_cache: bool = typer.Option(False, "--no-cache", help=NO_CACHE_HELP),
     ) -> None:
         """Evaluate chunking strategies (dummy embeddings by default)."""
@@ -100,32 +103,24 @@ def register(app: typer.Typer) -> None:
         names = [s.strip() for s in strategies.split(",") if s.strip()]
         check_strategy_names(names, registry)
         mode, rerank_spec = resolve_retrieval(ws, retrieval_mode, reranker)
+        emb_mode = resolve_embedding_mode(ws, embedding_mode, mode)
+        resolved_embedding_model = resolve_embedding_model(ws, embedding_model)
         rr = build_retrieval(mode, rerank_spec, yes=yes)
         cache_dir = workspace_cache_dir(ws)
         resolved_api_base, resolved_api_key = resolve_provider_config(ws)
         resolved_api_base = api_base or resolved_api_base
         resolved_api_key = api_key or resolved_api_key
-        resolved_embedding_model = (
-            embedding_model if embedding_model is not None else ws.embedding_model
-        )
         resolved_llm_model = llm_model if llm_model is not None else ws.llm_model
 
-        if resolved_embedding_model and not yes:
-            typer.confirm(
-                "Embedding model set — this will call external APIs. Continue?",
-                default=False,
-                abort=True,
-            )
-        embed_fn = (
-            LiteLLMEmbeddingFunction(
-                resolved_embedding_model,
-                api_base=resolved_api_base,
-                api_key=resolved_api_key,
-            )
-            if resolved_embedding_model
-            else DummyEmbeddingFunction()
+        embed_fn = build_embedding(
+            resolved_embedding_model,
+            emb_mode,
+            api_base=resolved_api_base,
+            api_key=resolved_api_key,
+            cache_dir=cache_dir,
+            no_cache=no_cache,
+            yes=yes,
         )
-        embed_fn = maybe_cache_embeddings(embed_fn, cache_dir, enabled=not no_cache)
         docs, root = ingest_corpus(path, ws)
         if not docs:
             exts = ", ".join(sorted(FileIngestor.SUPPORTED_EXTENSIONS))
@@ -170,6 +165,7 @@ def register(app: typer.Typer) -> None:
             retrieval_scope=cast(RetrievalScope, retrieval_scope),
             retrieval_mode=cast(RetrievalMode, mode),
             reranker=rr,
+            embedding_mode=cast(EmbeddingMode, emb_mode),
         )
         results = []
         total_jobs = sum(len(registry.get(n).default_param_grid()) for n in names)

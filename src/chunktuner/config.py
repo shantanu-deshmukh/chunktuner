@@ -7,8 +7,9 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
+from chunktuner.eval.embeddings import validate_embedding_model_spec
 from chunktuner.eval.rerankers import validate_reranker_spec
-from chunktuner.models import RetrievalMode
+from chunktuner.models import EmbeddingMode, RetrievalMode
 
 # Default tiktoken encoding (GPT-4 / cl100k family)
 DEFAULT_TOKENIZER_ENCODING = "cl100k_base"
@@ -41,6 +42,12 @@ class WorkspaceConfig(BaseModel):
     tokenizer_encoding: str = DEFAULT_TOKENIZER_ENCODING
     retrieval_mode: RetrievalMode = "dense"
     reranker: str | None = None
+    embedding_mode: EmbeddingMode = "independent"
+
+    @field_validator("embedding_model")
+    @classmethod
+    def _check_embedding_model(cls, value: str | None) -> str | None:
+        return None if value is None else validate_embedding_model_spec(value)
 
     @field_validator("reranker")
     @classmethod
@@ -119,7 +126,8 @@ def default_init_yaml() -> dict[str, Any]:
         "version": 1,
         # embedding_model: null → DummyEmbeddingFunction (free). Set to any LiteLLM model id,
         # e.g. text-embedding-3-small (OpenAI), gemini/gemini-embedding-001 (Google),
-        # or openai/<id> for local servers (LM Studio, Ollama, vLLM).
+        # or openai/<id> for local servers (LM Studio, Ollama, vLLM), or local:<hf-id> for
+        # local sentence-transformers (extra 'late'; downloads a Hugging Face model).
         "embedding_model": None,
         # llm_model: used for agentic chunking and generation metrics only.
         # Alternatives: claude-3-haiku-20240307 (Anthropic), gemini/gemini-2.0-flash (Google),
@@ -140,4 +148,9 @@ def default_init_yaml() -> dict[str, Any]:
         # (cross-encoder; late extra; downloads a Hugging Face model), or a LiteLLM rerank
         # model string, e.g. cohere/rerank-english-v3.0 (paid API; key from provider env vars).
         "reranker": None,
+        # embedding_mode: independent | contextualized; contextualized embeds each chunk with
+        # its whole document — local:<hf-id> models use late chunking (extra 'late'), other
+        # models must be a contextualized LiteLLM model e.g. voyage/voyage-context-4; not with
+        # retrieval_mode bm25.
+        "embedding_mode": "independent",
     }

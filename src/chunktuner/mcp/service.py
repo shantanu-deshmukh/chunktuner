@@ -22,7 +22,11 @@ from chunktuner.eval.dataset_sources import (
     load_user_dataset,
     trivial_dataset_warning,
 )
-from chunktuner.eval.embeddings import DummyEmbeddingFunction, LiteLLMEmbeddingFunction
+from chunktuner.eval.embeddings import (
+    embedding_from_spec,
+    is_local_embedding_spec,
+    validate_embedding_model_spec,
+)
 from chunktuner.eval.evaluator import Evaluator
 from chunktuner.eval.rerankers import reranker_from_spec, validate_reranker_spec
 from chunktuner.eval.score_calculator import ScoreCalculator
@@ -32,6 +36,7 @@ from chunktuner.models import (
     ChunkConfig,
     Document,
     EmbeddingFunction,
+    EmbeddingMode,
     EvalDataset,
     Reranker,
     RetrievalMode,
@@ -106,6 +111,25 @@ def _check_retrieval_mode(retrieval_mode: str) -> None:
             ) from exc
 
 
+def _check_embedding_mode(embedding_mode: str, retrieval_mode: str) -> None:
+    """Validate ``embedding_mode`` and its conflict with ``retrieval_mode='bm25'``."""
+    if embedding_mode not in ("independent", "contextualized"):
+        raise ValueError(
+            f"embedding_mode must be 'independent' or 'contextualized', got {embedding_mode!r}"
+        )
+    if embedding_mode == "contextualized" and retrieval_mode == "bm25":
+        raise ValueError(
+            "embedding_mode 'contextualized' cannot be used with retrieval_mode 'bm25' "
+            "(BM25 does not embed chunks); use retrieval_mode 'dense' or 'hybrid'"
+        )
+
+
+def _check_embedding_model(embedding_model: str | None) -> None:
+    """Validate an embedding model spec without building it (``None`` = dummy embeddings)."""
+    if embedding_model is not None:
+        validate_embedding_model_spec(embedding_model)
+
+
 def _check_reranker(reranker: str | None) -> str | None:
     """Validate a reranker spec string without building it (``None`` = no reranker)."""
     if reranker is None:
@@ -133,16 +157,21 @@ def _check_dataset_args(dataset_path: str | None, generate_dataset: bool) -> Pat
     return dp
 
 
-def _embedding_fn(embedding_model: str | None, use_cache: bool) -> EmbeddingFunction:
-    embed: EmbeddingFunction = (
-        LiteLLMEmbeddingFunction(
+def _embedding_fn(
+    embedding_model: str | None,
+    use_cache: bool,
+    embedding_mode: str = "independent",
+) -> EmbeddingFunction:
+    """Build (and optionally cache) the embedding backend; errors become ``ValueError``."""
+    try:
+        embed = embedding_from_spec(
             embedding_model,
+            cast(EmbeddingMode, embedding_mode),
             api_base=_MCP_API_BASE,
             api_key=_MCP_API_KEY,
         )
-        if embedding_model
-        else DummyEmbeddingFunction()
-    )
+    except ImportError as exc:
+        raise ValueError(str(exc)) from exc
     return maybe_cache_embeddings(embed, mcp_cache_dir(), enabled=use_cache)
 
 
@@ -263,6 +292,7 @@ def evaluate_chunking_impl(
     retrieval_scope: str = "document",
     retrieval_mode: str = "dense",
     reranker: str | None = None,
+    embedding_mode: str = "independent",
     use_cache: bool = True,
 ) -> dict:
     """Evaluate strategies' default grids (or estimate cost with ``dry_run``).
@@ -279,6 +309,8 @@ def evaluate_chunking_impl(
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
     _check_retrieval_scope(retrieval_scope)
     _check_retrieval_mode(retrieval_mode)
+    _check_embedding_mode(embedding_mode, retrieval_mode)
+    _check_embedding_model(embedding_model)
     reranker_spec = _check_reranker(reranker)
     if strategies is not None:
         _validate_strategies(strategies)
@@ -311,11 +343,14 @@ def evaluate_chunking_impl(
                     "estimated_wall_time_min": 0.0,
                 }
             )
+        elif is_local_embedding_spec(embedding_model):
+            # Local sentence-transformers models run on this machine: no embedding API cost.
+            est = est.model_copy(update={"embedding_cost_usd": 0.0})
         out = est.model_dump(exclude_none=True)
         if skipped:
             out["warnings"] = skipped
         return out
-    embed = _embedding_fn(embedding_model, use_cache)
+    embed = _embedding_fn(embedding_model, use_cache, embedding_mode)
     docs, root, skipped = _ingest(p, max_docs, content_type, names=names, reg=reg)
     ds, warnings = _resolve_dataset(docs, root, dataset_file, generate_dataset)
     warnings = skipped + warnings
@@ -329,6 +364,7 @@ def evaluate_chunking_impl(
         retrieval_scope=scope,
         retrieval_mode=cast(RetrievalMode, retrieval_mode),
         reranker=_build_reranker(reranker_spec),
+        embedding_mode=cast(EmbeddingMode, embedding_mode),
     )
     scorer = ScoreCalculator(cast(UseCase, use_case), retrieval_scope=scope)
     results = []
@@ -358,6 +394,7 @@ def recommend_config_impl(
     retrieval_scope: str = "document",
     retrieval_mode: str = "dense",
     reranker: str | None = None,
+    embedding_mode: str = "independent",
     use_cache: bool = True,
 ) -> dict:
     """Run the tuner; ``generate_dataset`` has no prompt — estimate via evaluate dry_run first."""
@@ -367,10 +404,12 @@ def recommend_config_impl(
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
     _check_retrieval_scope(retrieval_scope)
     _check_retrieval_mode(retrieval_mode)
+    _check_embedding_mode(embedding_mode, retrieval_mode)
+    _check_embedding_model(embedding_model)
     reranker_spec = _check_reranker(reranker)
     if strategies is not None:
         _validate_strategies(strategies)
-    embed = _embedding_fn(embedding_model, use_cache)
+    embed = _embedding_fn(embedding_model, use_cache, embedding_mode)
     reg = build_full_registry()
     uc = cast(UseCase, use_case)
     scope = cast(RetrievalScope, retrieval_scope)
@@ -385,6 +424,7 @@ def recommend_config_impl(
             retrieval_scope=scope,
             retrieval_mode=cast(RetrievalMode, retrieval_mode),
             reranker=_build_reranker(reranker_spec),
+            embedding_mode=cast(EmbeddingMode, embedding_mode),
         ),
         ScoreCalculator(uc, retrieval_scope=scope),
     )

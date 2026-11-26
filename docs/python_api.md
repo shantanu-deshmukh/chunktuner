@@ -90,6 +90,19 @@ ev = Evaluator(DummyEmbeddingFunction(), retrieval_mode="hybrid", reranker=reran
 
 `reranker_from_spec` builds `DummyReranker` for `"dummy"`, `CrossEncoderReranker` for `"local"` (`cross-encoder/ms-marco-MiniLM-L6-v2`) or `"local:<hf-model-id>"` (needs `chunktuner[late]`; downloads the model on first use), and `LiteLLMReranker` for any other string (calls the provider's rerank API, which may cost money). `EvalMetrics.reranker_overflow_ratio` reports the share of chunks longer than the reranker's input window.
 
+`embedding_mode` picks how dense chunk vectors are computed (dense and hybrid only): `"independent"` (default) embeds each chunk on its own with an `EmbeddingFunction`; `"contextualized"` embeds each chunk with its whole document and needs an embedding function following the `ContextualizedEmbeddingFunction` protocol in `chunktuner.models` (`embed_chunk_groups` and `embed_queries`). `"contextualized"` with `retrieval_mode="bm25"`, or with a non-contextualized embedding function, raises `ValueError`.
+
+```python
+from chunktuner.eval.embeddings import embedding_from_spec
+
+embed = embedding_from_spec("local:<hf-model-id>", "contextualized")  # or None (dummy), a LiteLLM model
+ev = Evaluator(embed, embedding_mode="contextualized")
+```
+
+`embedding_from_spec(model, mode)` builds, for `"independent"`: `DummyEmbeddingFunction` when `model` is unset, `SentenceTransformerEmbeddingFunction` for `"local:<hf-model-id>"` (plain encode, no prompt) and `LiteLLMEmbeddingFunction` otherwise. For `"contextualized"` it builds the classes in `chunktuner.eval.contextual_embeddings`: `DummyContextualizedEmbeddingFunction` when `model` is unset, `LateChunkingEmbeddingFunction` for `"local:<hf-model-id>"` and `LiteLLMContextualizedEmbeddingFunction` otherwise. `local:` models need `chunktuner[late]` and download the model on first use; a bare `"local"` or `"local:"` raises `ValueError`. `embedding_from_workspace(model)` is the independent-mode shortcut.
+
+`LateChunkingEmbeddingFunction` embeds each document's tokens once, in windows of the model's `max_seq_length` that overlap by min(256, window // 4) tokens (later windows drop their first overlap tokens), and mean-pools each chunk's tokens; the leading special token (CLS) goes to the first chunk and the trailing one (SEP) to the last. It needs a fast tokenizer and rejects models that add prompt or chat-template tokens. Long-context mean-pooling models suit it best; short windows (e.g. 256 tokens) give little benefit. `LiteLLMContextualizedEmbeddingFunction` sends each document's chunks as one nested list (`input_type` `document`, queries `query`), packing requests under 1000 inputs, 120K tokens and 16K chunks (Voyage's limits; constructor arguments); a document over `max_tokens_per_doc` (32K) raises `ValueError`. The CLI and MCP embedding cache stores contextualized vectors in the same SQLite cache (`CachedContextualizedEmbeddingFunction` in `chunktuner.cache.wrapped_embeddings`), keyed by model, document hash, all chunk spans of the document and the chunk's span; `chunk-tune cache clear --model` clears them too.
+
 ### `ScoreCalculator`
 
 Wraps `EvalMetrics` with use-case weights from `chunktuner.config.score_profile_weights` unless you pass `custom_weights`.
@@ -119,7 +132,7 @@ rec = tuner.recommend(
 )
 ```
 
-With `strategies=None`, every strategy compatible with the content type runs except the explicit-only `late_chunking` and `agentic`. Pass `encoding_name=` (default `cl100k_base`) to match a non-default `tokenizer_encoding` when `parallel=True`. Parallel workers rebuild the evaluator with its `encoding_name`, `context_budget_tokens`, `batch_size`, `retrieval_mode`, `reranker` and `rerank_candidates`; only the built-in rerankers (`DummyReranker`, `CrossEncoderReranker`, `LiteLLMReranker`) can be sent to them.
+With `strategies=None`, every strategy compatible with the content type runs except the explicit-only `late_chunking` and `agentic`. Pass `encoding_name=` (default `cl100k_base`) to match a non-default `tokenizer_encoding` when `parallel=True`. Parallel workers rebuild the evaluator with its `encoding_name`, `context_budget_tokens`, `batch_size`, `retrieval_mode`, `reranker`, `rerank_candidates` and `embedding_mode`; only the built-in rerankers (`DummyReranker`, `CrossEncoderReranker`, `LiteLLMReranker`) can be sent to them.
 
 `parallel=True` uses a process pool; embedding payloads must be picklable (see the `AutoTuner` / parallel evaluation notes in the [API reference](api/tuner/auto_tuner.md)).
 

@@ -40,6 +40,7 @@
         * [ragas_bridge](api/eval/ragas_bridge.md)
         * [lexical](api/eval/lexical.md)
         * [rerankers](api/eval/rerankers.md)
+        * [contextual_embeddings](api/eval/contextual_embeddings.md)
     * ingestion
         * [file_ingestor](api/ingestion/file_ingestor.md)
         * [url_ingestor](api/ingestion/url_ingestor.md)

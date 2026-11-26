@@ -166,3 +166,35 @@ def test_recommend_config_hybrid_dummy_reranker(client: tuple[TestClient, Path, 
     best = r.json()["best"]["metrics"]
     assert best["retrieval_mode"] == "hybrid"
     assert best["reranker"] == "dummy/rerank"
+
+
+def test_evaluate_chunking_contextualized(client: tuple[TestClient, Path, Path]) -> None:
+    c, _, corpus = client
+    r = c.post(
+        "/evaluate_chunking",
+        json={
+            "path": str(corpus),
+            "strategies": ["fixed_tokens"],
+            "embedding_mode": "contextualized",
+        },
+    )
+    assert r.status_code == 200
+    assert all(res["metrics"]["embedding_mode"] == "contextualized" for res in r.json()["results"])
+
+
+@pytest.mark.parametrize("route", ["/evaluate_chunking", "/recommend_config"])
+def test_invalid_embedding_mode(client: tuple[TestClient, Path, Path], route: str) -> None:
+    c, _, corpus = client
+    r = c.post(route, json={"path": str(corpus), "embedding_mode": "late"})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("route", ["/evaluate_chunking", "/recommend_config"])
+def test_contextualized_bm25_conflict(client: tuple[TestClient, Path, Path], route: str) -> None:
+    c, _, corpus = client
+    r = c.post(
+        route,
+        json={"path": str(corpus), "embedding_mode": "contextualized", "retrieval_mode": "bm25"},
+    )
+    assert r.status_code == 400
+    assert "bm25" in r.json()["detail"]

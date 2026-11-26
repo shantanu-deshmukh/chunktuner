@@ -279,3 +279,69 @@ def test_mcp_session_retrieval_mode_and_reranker(
             assert outside.isError is True
 
     asyncio.run(body())
+
+
+def test_mcp_session_embedding_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from chunktuner.mcp import service
+
+    base = tmp_path / "base"
+    corpus = base / "corpus"
+    corpus.mkdir(parents=True)
+    (corpus / "a.txt").write_text("Alpha sentence about apples. " * 40)
+    (corpus / "b.txt").write_text("Beta sentence about rivers. " * 40)
+    monkeypatch.setenv("CHUNK_TUNER_BASE_DIR", str(base))
+    monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
+
+    async def body() -> None:
+        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+            listed = await session.list_tools()
+            for name in ("evaluate_chunking", "recommend_config"):
+                tool = next(t for t in listed.tools if t.name == name)
+                props = tool.inputSchema["properties"]
+                assert "embedding_mode" in props
+                assert "embedding_mode" not in tool.inputSchema.get("required", [])
+                assert props["embedding_mode"]["default"] == "independent"
+                assert set(props["embedding_mode"]["enum"]) == {"independent", "contextualized"}
+                desc = props["embedding_mode"]["description"]
+                assert "local:<hf-model-id>" in desc
+                assert "voyage/voyage-context-4" in desc
+                assert "bm25" in desc
+
+            raw = await session.call_tool(
+                "evaluate_chunking",
+                {
+                    "path": str(corpus),
+                    "strategies": ["fixed_tokens"],
+                    "embedding_mode": "contextualized",
+                    "use_cache": False,
+                },
+            )
+            assert raw.isError is False
+            out = _tool_payload(raw)
+            assert out["results"]
+            for r in out["results"]:
+                assert r["metrics"]["embedding_mode"] == "contextualized"
+                assert r["metrics"]["retrieval_mode"] == "dense"
+
+            conflict = await session.call_tool(
+                "evaluate_chunking",
+                {
+                    "path": str(corpus),
+                    "strategies": ["fixed_tokens"],
+                    "embedding_mode": "contextualized",
+                    "retrieval_mode": "bm25",
+                },
+            )
+            assert conflict.isError is True
+            assert "bm25" in "".join(b.text for b in conflict.content if isinstance(b, TextContent))
+
+            bad_mode = await session.call_tool(
+                "recommend_config",
+                {"path": str(corpus), "embedding_mode": "late"},
+            )
+            assert bad_mode.isError is True
+
+    asyncio.run(body())

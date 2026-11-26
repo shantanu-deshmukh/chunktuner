@@ -39,6 +39,7 @@ PUBLIC_MODULES = [
     ("eval.ragas_bridge", "src/chunktuner/eval/ragas_bridge.py"),
     ("eval.lexical", "src/chunktuner/eval/lexical.py"),
     ("eval.rerankers", "src/chunktuner/eval/rerankers.py"),
+    ("eval.contextual_embeddings", "src/chunktuner/eval/contextual_embeddings.py"),
     ("ingestion.file_ingestor", "src/chunktuner/ingestion/file_ingestor.py"),
     ("ingestion.url_ingestor", "src/chunktuner/ingestion/url_ingestor.py"),
     ("ingestion.repo_ingestor", "src/chunktuner/ingestion/repo_ingestor.py"),

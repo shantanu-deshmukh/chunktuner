@@ -100,6 +100,13 @@ For how scores are combined per use case, see [Metrics reference](metrics.md). F
 - **Direction:** Not a score; labels to compare runs with the same pipeline
 - **Intuition:** The reranker reorders the top `rerank_candidates` (default 20) first-stage chunks per query; the rank and token metrics use the reranked order.
 
+### `embedding_mode`
+
+- **Definition:** How the dense chunk vectors were computed. `independent` embeds each chunk on its own; `contextualized` embeds each chunk with its whole document (late chunking for `local:<hf-model-id>` models, a contextualized LiteLLM model such as `voyage/voyage-context-4` otherwise).
+- **Range:** `independent` or `contextualized`; `None` with `retrieval_mode="bm25"` (no embeddings) and on results produced before this field existed
+- **Direction:** Not a score; a label to compare runs with the same embedding mode
+- **Intuition:** `total_embedding_tokens` counts chunk and question tokens the same way in both modes.
+
 ### `reranker_overflow_ratio`
 
 - **Definition:** Fraction of chunks whose token length (evaluator tiktoken encoding) exceeds the reranker's input window (`max_input_tokens`); those chunks are truncated by the reranker.

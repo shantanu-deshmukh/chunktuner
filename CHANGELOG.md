@@ -32,8 +32,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `estimate` notes that `bm25` makes no embedding calls (embedding tokens, cost and wall time
   0) and, for a LiteLLM reranker, estimates the rerank requests (not priced). With `bm25`
   the `max_tokens_per_run` check is skipped.
+- Embedding mode: `--embedding-mode independent|contextualized` on `evaluate`, `compare`,
+  `recommend` and `estimate` (`.autochunk.yaml`: `embedding_mode`; MCP / HTTP:
+  `embedding_mode`; Python: `Evaluator(embedding_mode=...)`). `contextualized` embeds each
+  chunk with its whole document: late chunking for `local:<hf-model-id>` models (document
+  tokens embedded once in overlapping windows of the model's `max_seq_length`, chunk vector =
+  mean of its tokens), otherwise a contextualized LiteLLM model such as
+  `voyage/voyage-context-4` (nested-list input; requests packed under 1000 inputs / 120K
+  tokens / 16K chunks, 32K tokens per document). `contextualized` with `retrieval_mode bm25`
+  exits 2 (MCP: error; HTTP: 400). The default `independent` leaves scores unchanged.
+- Local embeddings: `embedding_model` accepts `local:<hf-model-id>` (sentence-transformers,
+  `late` extra) in both modes. Local models skip the external-API confirmation and the
+  `max_tokens_per_run` check, and `estimate` reports their cost as 0. A bare `local` or
+  `local:` is rejected (exit 2).
+- Contextualized vectors are cached in the same SQLite embedding cache, keyed by model,
+  document hash, all chunk spans and the chunk's span; `cache clear --model` covers them.
+- `EvalMetrics.embedding_mode` (`independent` / `contextualized`; `None` for `bm25`).
+- New `ContextualizedEmbeddingFunction` protocol, `embedding_from_spec(model, mode)`,
+  `SentenceTransformerEmbeddingFunction` and the `chunktuner.eval.contextual_embeddings`
+  module (`DummyContextualizedEmbeddingFunction`, `LateChunkingEmbeddingFunction`,
+  `LiteLLMContextualizedEmbeddingFunction`). `estimate` adds a note in contextualized mode.
+  The `late` extra now also covers local embeddings and late chunking.
 
 ### Changed
+
+- `embedding_from_workspace`, the CLI and the MCP / HTTP tools now run `local:<hf-model-id>`
+  embedding models with sentence-transformers instead of passing the string to LiteLLM.
+  `.autochunk.yaml` `embedding_model` is validated (`local` without an id exits 2), and
+  `chunk-tune init` writes `embedding_mode: independent`.
 
 - `AutoTuner.recommend()` without an explicit strategy list no longer runs `agentic`
   (it calls an LLM); like `late_chunking`, it runs only when named. The CLI and MCP defaults

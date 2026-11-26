@@ -4,6 +4,7 @@ import logging
 import random
 import time
 from collections import Counter, defaultdict
+from typing import Any
 
 import numpy as np
 import tiktoken
@@ -18,6 +19,7 @@ from chunktuner.models import (
     ChunkingStrategy,
     Document,
     EmbeddingFunction,
+    EmbeddingMode,
     EvalDataset,
     EvalMetrics,
     EvalResult,
@@ -96,6 +98,8 @@ _RANK_KS: tuple[int, ...] = (1, 3, 5)
 
 _RETRIEVAL_MODES: tuple[str, ...] = ("dense", "bm25", "hybrid")
 
+_EMBEDDING_MODES: tuple[str, ...] = ("independent", "contextualized")
+
 
 def _ranking_metrics(rels: list[float]) -> tuple[dict[int, float], float, dict[int, float]]:
     """Per-query hit@k, reciprocal rank, and nDCG@k from a ranked binary relevance list.
@@ -113,7 +117,8 @@ class Evaluator:
     """Chunks documents, embeds text, runs retrieval metrics (and optional RAGAS).
 
     Args:
-        embedding_fn: Embeds chunk texts and queries.
+        embedding_fn: Embeds chunk texts and queries. With ``embedding_mode="contextualized"``
+            it must implement `ContextualizedEmbeddingFunction`.
         top_k: Stored for API compatibility only; it does **not** affect any metric. The
             number of chunks retrieved per query for token-level metrics is the effective k
             from `compute_effective_k`: ``context_budget_tokens / avg chunk tokens``.
@@ -132,6 +137,11 @@ class Evaluator:
             and reorders those by reranker score; the rest keep first-stage order. Token
             metrics and generation contexts use the reranked document-scope order.
         rerank_candidates: How many first-stage chunks per scope the reranker reorders.
+        embedding_mode: How dense chunk vectors are computed (dense and hybrid only).
+            ``independent`` (default) embeds each chunk text on its own;
+            ``contextualized`` embeds each document's chunks together (one
+            ``embed_chunk_groups`` call per evaluate) so every vector sees its document, and
+            embeds queries with ``embed_queries``. Not allowed with ``retrieval_mode="bm25"``.
     """
 
     @staticmethod
@@ -162,12 +172,32 @@ class Evaluator:
         retrieval_mode: RetrievalMode = "dense",
         reranker: Reranker | None = None,
         rerank_candidates: int = 20,
+        embedding_mode: EmbeddingMode = "independent",
     ):
         if retrieval_mode not in _RETRIEVAL_MODES:
             raise ValueError(
                 f"retrieval_mode must be one of {', '.join(_RETRIEVAL_MODES)}; "
                 f"got {retrieval_mode!r}"
             )
+        if embedding_mode not in _EMBEDDING_MODES:
+            raise ValueError(
+                f"embedding_mode must be one of {', '.join(_EMBEDDING_MODES)}; "
+                f"got {embedding_mode!r}"
+            )
+        if embedding_mode == "contextualized":
+            if retrieval_mode == "bm25":
+                raise ValueError(
+                    "embedding_mode 'contextualized' cannot be used with retrieval_mode 'bm25' "
+                    "(bm25 makes no embedding calls); use dense or hybrid"
+                )
+            if not (
+                callable(getattr(embedding_fn, "embed_chunk_groups", None))
+                and callable(getattr(embedding_fn, "embed_queries", None))
+            ):
+                raise ValueError(
+                    f"embedding_mode 'contextualized' needs a contextualized embedding function "
+                    f"(embed_chunk_groups / embed_queries); got {type(embedding_fn).__name__}"
+                )
         if rerank_candidates < 1:
             raise ValueError(f"rerank_candidates must be >= 1, got {rerank_candidates}")
         self.embedding_fn = embedding_fn
@@ -202,6 +232,7 @@ class Evaluator:
         self.retrieval_mode: RetrievalMode = retrieval_mode
         self.reranker: Reranker | None = reranker
         self.rerank_candidates = rerank_candidates
+        self.embedding_mode: EmbeddingMode = embedding_mode
 
     def _llm_provider_kwargs(self) -> dict[str, str]:
         kw: dict[str, str] = {}
@@ -249,7 +280,11 @@ class Evaluator:
         latency_ms = 0.0
         q_vecs: dict[str, np.ndarray] = {}
         chunk_vecs: np.ndarray | None = None
-        if use_dense:
+        if use_dense and self.embedding_mode == "contextualized":
+            t0 = time.perf_counter()
+            chunk_vecs, q_vecs = self._embed_contextualized(all_chunks, docs_by_id, dataset)
+            latency_ms = (time.perf_counter() - t0) * 1000
+        elif use_dense:
             t0 = time.perf_counter()
             chunk_vecs = self._embed_batched([c.text for c in all_chunks])
             q_texts = [q.question for q in dataset.queries]
@@ -384,6 +419,7 @@ class Evaluator:
             retrieval_mode=self.retrieval_mode,
             reranker=self.reranker.profile_name if self.reranker is not None else None,
             reranker_overflow_ratio=self._overflow_ratio(tok_lens),
+            embedding_mode=self.embedding_mode if use_dense else None,
         )
 
         if self.enable_generation_metrics and topk_by_q:
@@ -547,6 +583,50 @@ class Evaluator:
         if scores.get("answer_relevancy") is not None:
             updates["answer_relevancy"] = scores["answer_relevancy"]
         return metrics.model_copy(update=updates) if updates else metrics
+
+    def _embed_contextualized(
+        self,
+        all_chunks: list[Chunk],
+        docs_by_id: dict[str, Document],
+        dataset: EvalDataset,
+    ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        """Chunk vectors (``all_chunks`` order) and query vectors in contextualized mode."""
+        fn: Any = self.embedding_fn
+        positions: dict[str, list[int]] = {}
+        for idx, ch in enumerate(all_chunks):
+            positions.setdefault(ch.document_id, []).append(idx)
+        doc_ids = list(positions)
+        groups = [
+            (
+                docs_by_id[d].content,
+                [(all_chunks[i].start_offset, all_chunks[i].end_offset) for i in positions[d]],
+            )
+            for d in doc_ids
+        ]
+        vecs_by_idx: list[list[float] | None] = [None] * len(all_chunks)
+        if groups:
+            out = fn.embed_chunk_groups(groups)
+            if len(out) != len(groups):
+                raise ValueError(
+                    f"Embedding backend {self.embedding_fn.profile_name!r} returned "
+                    f"{len(out)} groups for {len(groups)} documents"
+                )
+            for d, vecs in zip(doc_ids, out, strict=True):
+                if len(vecs) != len(positions[d]):
+                    raise ValueError(
+                        f"Embedding backend {self.embedding_fn.profile_name!r} returned "
+                        f"{len(vecs)} vectors for {len(positions[d])} chunks of {d!r}"
+                    )
+                for i, v in zip(positions[d], vecs, strict=True):
+                    vecs_by_idx[i] = v
+        chunk_vecs = np.array(vecs_by_idx, dtype=np.float64)
+        q_texts = [q.question for q in dataset.queries]
+        q_out: list[list[float]] = []
+        for i in range(0, len(q_texts), self.batch_size):
+            q_out.extend(fn.embed_queries(q_texts[i : i + self.batch_size]))
+        q_arr = np.array(q_out, dtype=np.float64)
+        q_vecs = {q.id: q_arr[i] for i, q in enumerate(dataset.queries)}
+        return chunk_vecs, q_vecs
 
     def _embed_batched(self, texts: list[str]) -> np.ndarray:
         out: list[list[float]] = []
