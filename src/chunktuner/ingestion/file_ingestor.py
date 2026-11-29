@@ -4,20 +4,9 @@ import logging
 import uuid
 from pathlib import Path
 
+from chunktuner.ingestion.content_type import CODE_EXTENSIONS, language_for_path
 from chunktuner.ingestion.preprocessor import preprocess
 from chunktuner.models import ContentType, Document
-
-_EXT_LANG = {
-    ".py": "python",
-    ".js": "javascript",
-    ".ts": "typescript",
-    ".tsx": "typescript",
-    ".go": "go",
-    ".java": "java",
-    ".rs": "rust",
-    ".cpp": "cpp",
-    ".c": "c",
-}
 
 logger = logging.getLogger(__name__)
 
@@ -34,14 +23,7 @@ class FileIngestor:
         ".pdf": "pdf",
         ".docx": "docx",
         ".pptx": "pptx",
-        ".py": "code",
-        ".js": "code",
-        ".ts": "code",
-        ".go": "code",
-        ".java": "code",
-        ".rs": "code",
-        ".cpp": "code",
-        ".c": "code",
+        **dict.fromkeys(CODE_EXTENSIONS, "code"),
     }
 
     def __init__(self, root: Path | None = None, strip_patterns: list[str] | None = None):
@@ -127,7 +109,7 @@ class FileIngestor:
             content_type = "code"
         else:
             content_type = "markdown"
-        lang = _EXT_LANG.get(path.suffix.lower())
+        lang = language_for_path(path)
         meta: dict = {"filename": path.name}
         if encoding != "utf-8":
             meta["source_encoding"] = encoding

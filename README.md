@@ -153,7 +153,7 @@ uv run python run_benchmark.py --fixture --num-transcripts 2
 | `structural_semantic` | PDF/DOCX with mixed layout and text   |
 | `late_chunking`       | Fixed-token fallback (explicit only); for true late chunking use `--embedding-mode contextualized` with a `local:<hf-model-id>` model |
 | `agentic`             | High-value narrative documents (explicit only; LLM cost) |
-| `code_ast`            | Code repos (Python; other languages fall back to line windows) |
+| `code_ast`            | Code repos (Python, JS/TS/TSX, Go, Java, Rust, C, C++; others fall back to line windows) |
 | `code_window`         | Code baseline (sliding window)        |
 
 ---

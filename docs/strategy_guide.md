@@ -74,11 +74,24 @@
 
 ## `code_ast` (extra: `chunktuner[code]`)
 
-- **Best for:** Python source when tree-sitter is available — with `merge_small` (the default tuner grid) the whole file, including imports and module-level code, with consecutive small units merged up to `max_tokens`; without it, one chunk per top-level function/class when under `max_tokens`.
-- **How it works:** Parses UTF-8 bytes with tree-sitter, converts byte offsets to **character** indices via UTF-8 decoding boundaries, splits oversized nodes with `code_window`. With `merge_small`, top-level definitions and the module-level code between them are merged greedily while the span stays within `max_tokens`.
-- **Key parameters:** `max_tokens`, `merge_small` (default false: one chunk per top-level function/class; the default grid sets it to true).
-- **Performance:** Fast parse; optional heavy dependency.
-- **When NOT to use:** Non-Python languages (until more grammars are registered) or without the `code` extra.
+- **Best for:** Source code in Python, JavaScript, TypeScript, TSX, Go, Java, Rust, C or C++. With `merge_small` (the default tuner grid), the whole file is covered, including imports and module-level code, and consecutive small units are merged up to `max_tokens`. Without it, you get one chunk per top-level definition.
+- **How it works:** Parses UTF-8 bytes with the tree-sitter grammar for `Document.language` and converts byte offsets to **character** indices, so multibyte identifiers and strings keep the offset invariant. Each language has its own top-level definition node types:
+
+    | Language | `language` (ingested extensions) | Top-level definitions |
+    | --- | --- | --- |
+    | Python | `python` (`.py`) | functions, classes (decorated definitions when `merge_small`) |
+    | JavaScript | `javascript` (`.js .jsx .mjs .cjs`) | function / generator / class declarations, `export` of one |
+    | TypeScript / TSX | `typescript` (`.ts .mts .cts`), `tsx` (`.tsx`) | JavaScript's, plus interfaces, type aliases, enums, abstract classes, namespaces / modules, `declare` |
+    | Go | `go` (`.go`) | functions, methods, `type` declarations |
+    | Java | `java` (`.java`) | classes, interfaces, enums, records, annotation types |
+    | Rust | `rust` (`.rs`) | `fn`, `struct`, `enum`, `union`, `impl`, `trait`, `mod`, `macro_rules!`, `type`, `const`, `static` (attributes stay with their item) |
+    | C | `c` (`.c`) | functions, `typedef`, struct / enum / union |
+    | C++ | `cpp` (`.cpp .cc .cxx .h .hpp .hh .hxx`) | C's, plus classes, namespaces, templates |
+
+    With `merge_small`, top-level definitions and the code between them are merged greedily while the span stays within `max_tokens`. A container that is too big (a class, interface, `impl` / `trait` / `mod`, namespace or struct) is split one level deep at its members. Anything still too big is split with `code_window`. Python output is the same as before other languages were added; Python never splits containers.
+- **Key parameters:** `max_tokens`, `merge_small` (default false: one chunk per top-level definition, other code skipped; the default grid sets it to true).
+- **Performance:** Fast parse; grammars load lazily per language.
+- **When NOT to use:** Other languages, a document without `language` (both fall back to `code_window`), or without the `code` extra. `.h` files are parsed as C++, which also handles plain C headers.
 
 ## `code_window`
 

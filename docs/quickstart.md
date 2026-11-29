@@ -24,7 +24,7 @@ Optional: API keys for your embedding provider (e.g. `OPENAI_API_KEY`) when you 
 | `chunktuner[docling]` | PDF, DOCX, PPTX ingestion |
 | `chunktuner[ragas]` | Faithfulness / answer relevancy metrics (`--generation-metrics`) |
 | `chunktuner[semantic]` | `semantic` strategy (semchunk) |
-| `chunktuner[code]` | Tree-sitter `code_ast` strategy |
+| `chunktuner[code]` | Tree-sitter `code_ast` strategy (Python, JavaScript, TypeScript/TSX, Go, Java, Rust, C, C++ grammars) |
 | `chunktuner[mcp]` | MCP server (`chunk-tune-mcp`) |
 | `chunktuner[bm25]` | BM25 and hybrid retrieval (`--retrieval-mode bm25` or `hybrid`) |
 | `chunktuner[late]` | Local embeddings and late chunking (`--embedding-model local:<hf-model-id>`, also with `--embedding-mode contextualized`) and the local cross-encoder reranker (`--reranker local`) |

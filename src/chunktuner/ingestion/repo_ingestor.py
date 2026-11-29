@@ -3,23 +3,18 @@
 import uuid
 from pathlib import Path
 
-from chunktuner.ingestion.content_type import detect_content_type
+from chunktuner.ingestion.content_type import (
+    CODE_EXTENSIONS,
+    detect_content_type,
+    language_for_path,
+)
 from chunktuner.ingestion.preprocessor import preprocess
 from chunktuner.models import ContentType, Document
 
 _BAD_PARTS = frozenset({"node_modules", "__pycache__", ".git", "dist", "build", ".venv", "venv"})
 
-_EXT_LANG = {
-    ".py": "python",
-    ".js": "javascript",
-    ".ts": "typescript",
-    ".tsx": "typescript",
-    ".go": "go",
-    ".java": "java",
-    ".rs": "rust",
-    ".cpp": "cpp",
-    ".c": "c",
-}
+_PROSE_EXTENSIONS = frozenset({".md", ".txt"})
+_REPO_EXTENSIONS = frozenset(CODE_EXTENSIONS) | _PROSE_EXTENSIONS
 
 
 class RepoIngestor:
@@ -37,11 +32,10 @@ class RepoIngestor:
         """Recursively ingest supported extensions under ``root``."""
         root = root.resolve()
         docs: list[Document] = []
-        exts = {".py", ".js", ".ts", ".tsx", ".go", ".java", ".rs", ".cpp", ".c", ".md", ".txt"}
         for path in sorted(root.rglob("*")):
             if not path.is_file():
                 continue
-            if path.suffix.lower() not in exts:
+            if path.suffix.lower() not in _REPO_EXTENSIONS:
                 continue
             if self._skip(path, root):
                 continue
@@ -56,7 +50,7 @@ class RepoIngestor:
             else:
                 ct = "code"
                 content = raw
-            lang = _EXT_LANG.get(path.suffix.lower())
+            lang = language_for_path(path)
             docs.append(
                 Document(
                     id=str(uuid.uuid4()),

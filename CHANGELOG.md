@@ -72,8 +72,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `chunktuner.eval.cost_estimator`.
 - chunktuner sets `RAGAS_DO_NOT_TRACK=true` (RAGAS telemetry off) unless the variable is
   already set.
+- `code_ast` parses JavaScript, TypeScript, TSX, Go, Java, Rust, C and C++ as well as Python,
+  each by its own top-level definition node types (functions, classes, types, `impl` blocks,
+  namespaces, ...). `merge_small` works the same for all of them. Python output is unchanged.
+  An oversized class / interface / `impl` / `trait` / `mod` / namespace / struct is split one
+  level deep at its members before the `code_window` fallback. Rust attributes stay with
+  their item, and the `;` after a C/C++ struct stays with the struct. Other languages still
+  fall back to `code_window`.
+- The `code` extra adds the grammar wheels `tree-sitter-typescript`, `-go`, `-java`, `-rust`,
+  `-c` and `-cpp` (`tree-sitter-javascript` was already listed) and requires
+  `tree-sitter>=0.25`.
+- Ingestion collects `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.cc`, `.cxx`, `.hpp`, `.hh`,
+  `.hxx` and `.h` files as code (`.h` is parsed as C++, whose grammar also handles C headers).
+  `FileIngestor` now also collects `.tsx`.
 
 ### Changed
+
+- One extension → language map (`chunktuner.ingestion.content_type.CODE_EXTENSIONS`,
+  `language_for_path()`) is used by `FileIngestor`, `RepoIngestor` and
+  `detect_content_type`. `.tsx` files now get `language="tsx"` (was `typescript`) so they are
+  parsed with the TSX grammar.
+- `code_ast` no longer treats a code document with no language (or an unknown one) as Python;
+  it falls back to `code_window`. Set `Document.language` (e.g. `"python"`) for documents
+  built by hand.
 
 - `embedding_from_workspace`, the CLI and the MCP / HTTP tools now run `local:<hf-model-id>`
   embedding models with sentence-transformers instead of passing the string to LiteLLM.

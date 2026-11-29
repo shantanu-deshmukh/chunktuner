@@ -40,7 +40,17 @@ mcp = ["mcp[cli]>=1.27,<2"]
 docling = ["docling>=2.0"]
 ragas = ["ragas>=0.4.4,<0.5", "datasets>=4.0.0"]
 semantic = ["semchunk>=1.0"]
-code = ["tree-sitter>=0.22", "tree-sitter-python", "tree-sitter-javascript"]
+code = [
+    "tree-sitter>=0.25",
+    "tree-sitter-python>=0.23",
+    "tree-sitter-javascript>=0.25",
+    "tree-sitter-typescript>=0.23.2",
+    "tree-sitter-go>=0.25",
+    "tree-sitter-java>=0.23.5",
+    "tree-sitter-rust>=0.24.2",
+    "tree-sitter-c>=0.24.2",
+    "tree-sitter-cpp>=0.23.4",
+]
 bm25 = ["bm25s>=0.3.16,<0.4"]
 late = ["sentence-transformers>=5.2,<7"]
 all = ["chunktuner[mcp,docling,ragas,semantic,code,bm25,late]"]
