@@ -1,0 +1,131 @@
+{
+  "manifest_version": "0.4",
+  "name": "chunktuner",
+  "display_name": "chunktuner",
+  "version": "0.2.1",
+  "description": "Benchmark chunking strategies on your corpus and recommend the best RAG chunking config.",
+  "long_description": "Runs chunktuner's MCP server (list_strategies, preview_chunks, evaluate_chunking, recommend_config) on the chunktuner release from PyPI. Tools only read files under the corpus folder you choose. Without an embedding model they use deterministic dummy embeddings (no API cost).",
+  "author": {
+    "name": "Shantanu D",
+    "url": "https://github.com/shantanu-deshmukh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shantanu-deshmukh/chunktuner"
+  },
+  "homepage": "https://github.com/shantanu-deshmukh/chunktuner",
+  "documentation": "https://github.com/shantanu-deshmukh/chunktuner/blob/main/docs/mcp_setup.md",
+  "license": "MIT",
+  "keywords": [
+    "rag",
+    "chunking",
+    "embeddings",
+    "retrieval",
+    "evaluation"
+  ],
+  "server": {
+    "type": "uv",
+    "entry_point": "src/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "src/server.py"
+      ],
+      "env": {
+        "CHUNK_TUNER_BASE_DIR": "${user_config.base_dir}",
+        "CHUNK_TUNER_ALLOW_URLS": "${user_config.allow_urls}",
+        "CHUNKTUNER_LLM_MODEL": "${user_config.llm_model}",
+        "CHUNKTUNER_API_BASE": "${user_config.api_base}",
+        "CHUNKTUNER_API_KEY": "${user_config.api_key}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "list_strategies",
+      "description": "List registered chunking strategies and their parameter schemas."
+    },
+    {
+      "name": "preview_chunks",
+      "description": "Chunk inline text (or one URL when allowed) with one strategy."
+    },
+    {
+      "name": "evaluate_chunking",
+      "description": "Dry-run cost estimate or full evaluation of strategy grids."
+    },
+    {
+      "name": "recommend_config",
+      "description": "Run the tuner and return the ranked best chunking config."
+    }
+  ],
+  "prompts": [
+    {
+      "name": "explain_chunking_results",
+      "description": "Interpret evaluation or recommendation output.",
+      "arguments": [
+        "best_strategy",
+        "metrics_json"
+      ],
+      "text": "Explain the chunktuner results: ${arguments.best_strategy} ${arguments.metrics_json}"
+    },
+    {
+      "name": "design_eval_questions",
+      "description": "Draft domain-specific evaluation questions.",
+      "arguments": [
+        "corpus_excerpt",
+        "domain"
+      ],
+      "text": "Propose evaluation questions for ${arguments.domain}: ${arguments.corpus_excerpt}"
+    }
+  ],
+  "user_config": {
+    "base_dir": {
+      "type": "directory",
+      "title": "Corpus folder",
+      "description": "Every local path a tool receives must be inside this folder (CHUNK_TUNER_BASE_DIR).",
+      "required": true
+    },
+    "allow_urls": {
+      "type": "string",
+      "title": "Allow URL inputs",
+      "description": "Enter 1 to let tools fetch public http(s) URLs through the SSRF guard. Any other value keeps URLs off.",
+      "default": "0",
+      "required": false
+    },
+    "llm_model": {
+      "type": "string",
+      "title": "LLM model (optional)",
+      "description": "LiteLLM model id for dataset generation, generation metrics and the agentic strategy. Empty uses the default.",
+      "default": "",
+      "required": false
+    },
+    "api_base": {
+      "type": "string",
+      "title": "API base URL (optional)",
+      "description": "OpenAI-compatible endpoint for LiteLLM, e.g. a local model server.",
+      "default": "",
+      "required": false
+    },
+    "api_key": {
+      "type": "string",
+      "title": "API key (optional)",
+      "description": "Key for the API base URL. Provider keys can also come from the environment.",
+      "sensitive": true,
+      "default": "",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "linux",
+      "win32"
+    ],
+    "runtimes": {
+      "python": ">=3.11"
+    }
+  }
+}

@@ -47,7 +47,7 @@ from chunktuner.models import (
     RetrievalScope,
     UseCase,
 )
-from chunktuner.tuner.auto_tuner import AutoTuner
+from chunktuner.tuner.auto_tuner import AutoTuner, ProgressFn
 
 DEFAULT_MAX_PREVIEW_CHARS = 500_000
 ALLOW_URLS_ENV = "CHUNK_TUNER_ALLOW_URLS"
@@ -435,6 +435,7 @@ def evaluate_chunking_impl(
     use_cache: bool = True,
     generation_metrics: bool = False,
     repo: bool = False,
+    progress: ProgressFn | None = None,
 ) -> dict:
     """Evaluate strategies' default grids (or estimate cost with ``dry_run``).
 
@@ -446,6 +447,7 @@ def evaluate_chunking_impl(
     report-only) likewise has no prompt; the dry run reports its ``generation_*`` cost.
     ``path`` may be an http(s) URL when ``CHUNK_TUNER_ALLOW_URLS=1`` (one fetched document);
     ``repo`` walks a local directory with `RepoIngestor` (skips vendor dirs).
+    ``progress(done, total, message)`` is called after each evaluated config (not in dry runs).
     """
     src = _resolve_source(path, repo)
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
@@ -517,12 +519,16 @@ def evaluate_chunking_impl(
         embedding_mode=cast(EmbeddingMode, embedding_mode),
     )
     scorer = ScoreCalculator(cast(UseCase, use_case), retrieval_scope=scope)
+    jobs = [(n, dict(p)) for n in names for p in reg.get(n).default_param_grid()]
     results = []
-    for n in names:
-        strat = reg.get(n)
-        for params in strat.default_param_grid():
-            cfg = ChunkConfig(name=n, params=dict(params))
-            results.append(ev.evaluate(strat, cfg, docs, ds, scorer=scorer))
+    for i, (n, params) in enumerate(jobs, start=1):
+        cfg = ChunkConfig(name=n, params=params)
+        results.append(ev.evaluate(reg.get(n), cfg, docs, ds, scorer=scorer))
+        if progress is not None:
+            try:
+                progress(i, len(jobs), f"{n} {params}")
+            except Exception as exc:  # a broken callback must not abort the evaluation
+                log.warning("progress callback failed: %s", exc)
     return {
         "dataset_summary": {"queries": len(ds.queries), "source": ds.source},
         "results": [r.model_dump() for r in results],
@@ -548,10 +554,12 @@ def recommend_config_impl(
     use_cache: bool = True,
     generation_metrics: bool = False,
     repo: bool = False,
+    progress: ProgressFn | None = None,
 ) -> dict:
     """Run the tuner; ``generate_dataset`` has no prompt — estimate via evaluate dry_run first.
 
     ``path``/``repo`` behave as in `evaluate_chunking_impl` (gated URLs, repo directories).
+    ``progress(done, total, message)`` is passed to `AutoTuner.recommend` (once per config).
     """
     src = _resolve_source(path, repo)
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
@@ -609,6 +617,7 @@ def recommend_config_impl(
         baseline=bl_msg is None,
         content_type=content_type,
         dataset=ds,
+        progress=progress,
     )
     out = rec.model_dump()
     out["warnings"] = warnings

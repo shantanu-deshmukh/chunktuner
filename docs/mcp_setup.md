@@ -1,6 +1,8 @@
-# chunktuner MCP setup (Python / FastMCP)
+# chunktuner MCP setup (Python / MCP SDK v2)
 
 The MCP server is **pure Python**: it imports the `chunktuner` library directly (no Node.js, no separate HTTP hop for MCP).
+
+It is built on the MCP Python SDK v2 (`mcp>=2.3,<3`, `MCPServer`). It speaks MCP protocol `2026-07-28` and still serves clients on the earlier revisions (`2024-11-05` to `2025-11-25`). The SDK v1 `FastMCP` server is gone. Upgrading chunktuner upgrades `mcp` to 2.x, and code that imports `mcp.server.fastmcp` in the same environment breaks (see the SDK [migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/)). The SDK's own HTTP client is `httpx2`, a separate module, so chunktuner's `httpx` (URL fetching) and LiteLLM are unaffected.
 
 ## Install
 
@@ -32,7 +34,14 @@ pip install 'chunktuner[mcp]'
 - **`CHUNKTUNER_LLM_MODEL`**: LiteLLM model id passed to the evaluator as `llm_answer_model` for MCP `evaluate_chunking` / `recommend_config` (dataset generation, generation metrics when enabled, etc.) and as the `agentic` strategy's model (also in `preview_chunks`); defaults to `gpt-4o-mini` when unset (see `chunktuner.config.DEFAULT_LLM_MODEL`). It applies regardless of whether an `embedding_model` is passed to the tool.
 - **`CHUNKTUNER_MAX_PREVIEW_CHARS`**: maximum `text` length accepted by `preview_chunks` (default `500000` characters); longer input is rejected with an error suggesting `evaluate_chunking` with a file path.
 - **`CHUNKTUNER_CACHE_DIR`**: used by the library helper `chunktuner.config.default_cache_dir`. MCP tools cache embeddings and generated datasets in the default workspace `cache_dir` (`~/.cache/chunktuner`), which is the same location `chunk-tune cache stats|clear` uses when no workspace config is given.
-- **Entry point**: `chunk-tune-mcp` → `chunktuner.mcp.server:run` (stdio JSON-RPC on stdout; **never** `print()` in MCP code).
+- **Entry point**: `chunk-tune-mcp` → `chunktuner.mcp.server:run` (stdio JSON-RPC on stdout; **never** `print()` in MCP code). The console script `chunktuner` is the same server, named after the package so that `uvx --with 'mcp[cli]>=2.3,<3' chunktuner` works (that is how the MCP Registry entry launches it). Without `mcp` 2.x installed, both exit 1 with an install hint on stderr.
+
+## MCP Registry and `.mcpb` bundle
+
+- **MCP Registry:** the server is described by `server.json` at the repository root (name `io.github.shantanu-deshmukh/chunktuner`, PyPI package `chunktuner`, launched with `uvx`). The README carries the `mcp-name` line the registry uses to verify the PyPI package.
+- **Desktop bundle:** `packaging/mcpb/` is a uv-type [MCP Bundle](https://github.com/modelcontextprotocol/mcpb) (manifest 0.4). It holds no code of its own; it installs `chunktuner[mcp]==<version>` from PyPI with uv.
+  - When you install it, the host asks for the corpus folder (`CHUNK_TUNER_BASE_DIR`). It also offers optional settings: allow URLs (enter `1`), the LLM model, the API base and the API key.
+  - To build it, run `scripts/build_mcpb.sh` (needs `npm install -g @anthropic-ai/mcpb`). The output is `dist/chunktuner-<version>.mcpb`.
 
 ## Cursor
 
@@ -88,6 +97,19 @@ Use this when you want REST clients; MCP hosts talk to `chunk-tune-mcp` only.
 | `generation_metrics` | `false` | Also compute RAGAS `faithfulness` and `answer_relevancy` (report-only: not in the composite score). `CHUNKTUNER_LLM_MODEL` answers each eval query from the retrieved chunks and judges the answers through LiteLLM (about 6 LLM calls per query per config; may cost money). MCP has no confirmation prompt, so call `evaluate_chunking` with `dry_run: true, generation_metrics: true` first and check `generation_llm_calls` / `generation_cost_usd`. `answer_relevancy` needs a real `embedding_model` (`null` with dummy embeddings). Needs `dataset_path` or `generate_dataset`; with the placeholder dataset it is skipped and `warnings` says so. Without the `ragas` extra the call is rejected with an error (HTTP: 400) |
 
 Responses (other than dry runs) include a `warnings` list. With neither `dataset_path` nor `generate_dataset`, a placeholder dataset is used (one query per document, whose answer is the first 200 characters), and `warnings` says so. Documents whose content type a selected strategy does not support are skipped and reported in `warnings` (also on `evaluate_chunking` dry runs); if none remain, the tool returns an error naming strategies that support them. `evaluate_chunking` also reports `dataset_summary.source` (`trivial`, `user_provided` or `llm_generated`).
+
+## Results, errors and progress
+
+- **Structured results:** every tool declares an output schema and returns `structuredContent`, as well as the same JSON as text content.
+  - `evaluate_chunking` and `recommend_config` return the response object.
+  - `list_strategies` and `preview_chunks` return `{"result": [...]}`, with one text block per list item.
+  - The output schemas are generic objects, so new response fields never fail client-side validation.
+- **Errors:** invalid arguments, a path outside `CHUNK_TUNER_BASE_DIR`, a URL while `CHUNK_TUNER_ALLOW_URLS` is not `1` and similar caller errors return a tool result with `isError: true` and the message (`Error executing tool <name>: <message>`). Unexpected internal errors return only `Error executing tool <name>`; the traceback is logged on the server's stderr.
+- **Progress:** `evaluate_chunking` (not dry runs) and `recommend_config` send an MCP progress notification after each evaluated config.
+  - `recommend_config` counts the baseline too, so a run of `fixed_tokens` alone reports 1/9 … 9/9.
+  - The `message` is the strategy and its params.
+  - Hosts only receive these when they send a progress token with the request. Results are the same either way.
+- **Long runs / Tasks:** the 2026-07-28 spec moved Tasks (asynchronous tool calls) into the `io.modelcontextprotocol/tasks` extension. The MCP Python SDK does not implement it yet ([python-sdk#2806](https://github.com/modelcontextprotocol/python-sdk/issues/2806)), so `recommend_config` runs as a normal tool call and reports progress instead. Keep `max_docs` and `strategies` small if your host times out long calls.
 
 ## Resources & prompts
 

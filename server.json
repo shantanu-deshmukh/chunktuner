@@ -1,0 +1,62 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.shantanu-deshmukh/chunktuner",
+  "title": "chunktuner",
+  "description": "Benchmark chunking strategies on your corpus and recommend the best RAG chunking config.",
+  "repository": {
+    "url": "https://github.com/shantanu-deshmukh/chunktuner",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/shantanu-deshmukh/chunktuner",
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "chunktuner",
+      "version": "0.2.1",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--with",
+          "value": "mcp[cli]>=2.3,<3",
+          "description": "The MCP SDK (chunktuner's optional 'mcp' extra)."
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "CHUNK_TUNER_BASE_DIR",
+          "description": "Absolute corpus root; every local path a tool receives must be under it.",
+          "isRequired": true,
+          "format": "filepath"
+        },
+        {
+          "name": "CHUNK_TUNER_ALLOW_URLS",
+          "description": "Set to 1 to let tools fetch public http(s) URLs (SSRF-guarded). Off when unset.",
+          "choices": [
+            "0",
+            "1"
+          ],
+          "default": "0"
+        },
+        {
+          "name": "CHUNKTUNER_LLM_MODEL",
+          "description": "LiteLLM model id for dataset generation, generation metrics and agentic."
+        },
+        {
+          "name": "CHUNKTUNER_API_BASE",
+          "description": "Optional OpenAI-compatible endpoint for LiteLLM (e.g. a local server)."
+        },
+        {
+          "name": "CHUNKTUNER_API_KEY",
+          "description": "Optional API key for CHUNKTUNER_API_BASE.",
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

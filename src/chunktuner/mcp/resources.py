@@ -34,10 +34,10 @@ Composite **score** comes from `ScoreCalculator` use-case weights (`rag_qa`, `se
 
 
 def register_resources(mcp: object) -> None:
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
 
-    if not isinstance(mcp, FastMCP):
-        raise TypeError("Expected FastMCP instance")
+    if not isinstance(mcp, MCPServer):
+        raise TypeError("Expected MCPServer instance")
 
     @mcp.resource("doc://overview")
     def doc_overview() -> str:

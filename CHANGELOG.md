@@ -5,7 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking
+
+- The MCP server moved to the MCP Python SDK v2: the `mcp` extra (and dev group) now needs
+  `mcp[cli]>=2.3,<3` (was `>=1.27,<2`). The server is built on `MCPServer` and speaks protocol
+  2026-07-28 as well as the earlier revisions. Tool names, input fields and defaults, resource
+  URIs, prompt names, `CHUNK_TUNER_BASE_DIR` / `CHUNK_TUNER_ALLOW_URLS` handling, `warnings` and
+  `isError` results are unchanged. Code in the same environment that imports
+  `mcp.server.fastmcp` (SDK v1) must migrate or pin chunktuner below this release.
+- MCP errors: caller errors (invalid arguments, paths outside `CHUNK_TUNER_BASE_DIR`, URL gate,
+  `ValueError` / `RuntimeError` from the library) still return `isError` with the message. Any
+  other unexpected exception now returns only `Error executing tool <name>` (SDK v2 hides its
+  text); the traceback is logged to stderr.
+
 ### Added
+
+- MCP tools return structured content (`structuredContent`) with a generic output schema next to
+  the JSON text: the response object for `evaluate_chunking` / `recommend_config`, and
+  `{"result": [...]}` for `list_strategies` / `preview_chunks`.
+- MCP progress notifications: `evaluate_chunking` (non-dry runs) and `recommend_config` report
+  `done/total` and the strategy params after each evaluated config when the client sends a
+  progress token. Python: `AutoTuner.recommend(progress=...)` takes a
+  `progress(done, total, message)` callback (serial and parallel runs; results unchanged).
+  The MCP Tasks extension is not used yet: the Python SDK does not implement it.
+- `chunktuner` console script: the same stdio MCP server as `chunk-tune-mcp`, named after the
+  package so `uvx --with 'mcp[cli]>=2.3,<3' chunktuner` works. Both exit 1 with an install hint
+  when `mcp` 2.x is missing.
+- MCP Registry metadata (`server.json`, `io.github.shantanu-deshmukh/chunktuner`, PyPI / `uvx`) and
+  a uv-type `.mcpb` bundle (`packaging/mcpb/`, built with `scripts/build_mcpb.sh`).
+  `scripts/release.sh` keeps their versions in sync (`scripts/sync_mcp_versions.py`).
 
 - URL and repository inputs. `analyze`, `estimate`, `evaluate`, `compare`, `recommend` and
   `preview` accept an `http://` / `https://` URL (one document: HTML, plain text, markdown, or

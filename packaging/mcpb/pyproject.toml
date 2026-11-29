@@ -1,0 +1,8 @@
+# Dependencies of the uv-type .mcpb bundle: the host runs `uv run src/server.py` here.
+# The pin is the chunktuner release on PyPI; scripts/release.sh keeps it in sync.
+[project]
+name = "chunktuner-mcpb"
+version = "0.2.1"
+description = "MCP bundle (.mcpb) launcher for the chunktuner MCP server"
+requires-python = ">=3.11"
+dependencies = ["chunktuner[mcp]==0.2.1"]

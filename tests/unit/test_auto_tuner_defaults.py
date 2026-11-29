@@ -90,3 +90,33 @@ def test_recommend_on_code_default_strategies_does_not_raise() -> None:
     names = [n for n in tuner.strategies.names("code") if n != "agentic"]
     rec = tuner.recommend(docs, "code_assist", strategies=names)
     assert "code_window" in _ran(rec)
+
+
+def test_progress_called_once_per_config_and_results_unchanged(text_docs) -> None:
+    events: list[tuple[int, int, str]] = []
+    plain = _tuner().recommend(text_docs, "rag_qa", strategies=["fixed_tokens"])
+    rec = _tuner().recommend(
+        text_docs,
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        progress=lambda d, t, m: events.append((d, t, m)),
+    )
+    assert len(rec.ranked) == len(plain.ranked) == 9
+    assert [e[0] for e in events] == list(range(1, 10))
+    assert {e[1] for e in events} == {9}
+    assert events[0][2] == "fixed_tokens {'max_tokens': 512, 'overlap_tokens': 0}"  # baseline
+    assert [(r.config, r.score) for r in rec.ranked] == [(r.config, r.score) for r in plain.ranked]
+
+
+def test_progress_without_baseline_and_failing_callback(text_docs) -> None:
+    calls: list[int] = []
+
+    def boom(done: int, total: int, message: str) -> None:
+        calls.append(done)
+        raise RuntimeError("client went away")
+
+    rec = _tuner().recommend(
+        text_docs, "rag_qa", strategies=["recursive_character"], baseline=False, progress=boom
+    )
+    assert len(rec.ranked) == 9
+    assert calls == list(range(1, 10))

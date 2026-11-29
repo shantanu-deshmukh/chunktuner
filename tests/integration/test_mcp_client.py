@@ -1,4 +1,4 @@
-"""In-process MCP session tests via ``mcp.shared.memory`` (mcp >= 1.7)."""
+"""JSON-RPC tests of the MCP server through the SDK v2 in-process ``mcp.Client``."""
 
 import asyncio
 import json
@@ -9,18 +9,27 @@ import pytest
 
 from tests._extras import require_extra
 
-require_extra("mcp", "mcp.shared.memory", reason="mcp with in-memory transport required")
+require_extra(
+    "mcp", "mcp.server.mcpserver", reason="mcp>=2 (MCPServer + in-process Client) required"
+)
 
-from mcp.shared.memory import create_connected_server_and_client_session  # noqa: E402
+from mcp import Client  # noqa: E402
 from mcp.types import CallToolResult, TextContent  # noqa: E402
 
 from chunktuner.mcp.server import create_mcp_app  # noqa: E402
 
 
+@pytest.fixture(params=["legacy", "auto"])
+def mode(request: pytest.FixtureRequest) -> str:
+    """Client connect mode: ``legacy`` = JSON-RPC over ``InMemoryTransport`` with the initialize
+    handshake (2025-11-25 and earlier); ``auto`` = the 2026-07-28 in-process dispatcher."""
+    return request.param
+
+
 def _tool_payload(result: CallToolResult) -> Any:
     """Decode tool output.
 
-    FastMCP may split structured results across several ``TextContent`` blocks.
+    The SDK splits a list result into one ``TextContent`` block per item.
     """
     assert result.content, "tool returned empty content"
     parts: list[str] = []
@@ -50,9 +59,9 @@ def _tool_payload(result: CallToolResult) -> Any:
     return values
 
 
-def test_mcp_session_lists_chunktuner_tools() -> None:
+def test_mcp_session_lists_chunktuner_tools(mode: str) -> None:
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             listed = await session.list_tools()
             names = {t.name for t in listed.tools}
             assert names >= {
@@ -65,11 +74,11 @@ def test_mcp_session_lists_chunktuner_tools() -> None:
     asyncio.run(body())
 
 
-def test_mcp_session_list_strategies() -> None:
+def test_mcp_session_list_strategies(mode: str) -> None:
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             raw = await session.call_tool("list_strategies", {"content_type": None})
-            assert raw.isError is False
+            assert raw.is_error is False
             rows = _tool_payload(raw)
             assert isinstance(rows, list)
             names = {r["name"] for r in rows}
@@ -79,9 +88,9 @@ def test_mcp_session_list_strategies() -> None:
     asyncio.run(body())
 
 
-def test_mcp_session_preview_chunks() -> None:
+def test_mcp_session_preview_chunks(mode: str) -> None:
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             raw = await session.call_tool(
                 "preview_chunks",
                 {
@@ -90,7 +99,7 @@ def test_mcp_session_preview_chunks() -> None:
                     "config": {"max_tokens": 16, "overlap_tokens": 0},
                 },
             )
-            assert raw.isError is False
+            assert raw.is_error is False
             chunks = _tool_payload(raw)
             assert isinstance(chunks, list) and chunks
             assert "start_offset" in chunks[0]
@@ -99,6 +108,7 @@ def test_mcp_session_preview_chunks() -> None:
 
 
 def test_mcp_session_recommend_rejects_path_outside_base(
+    mode: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -114,7 +124,7 @@ def test_mcp_session_recommend_rejects_path_outside_base(
     outside.write_text("nope")
 
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             ok = await session.call_tool(
                 "recommend_config",
                 {
@@ -124,7 +134,7 @@ def test_mcp_session_recommend_rejects_path_outside_base(
                     "max_docs": 1,
                 },
             )
-            assert ok.isError is False
+            assert ok.is_error is False
 
             bad = await session.call_tool(
                 "recommend_config",
@@ -135,12 +145,13 @@ def test_mcp_session_recommend_rejects_path_outside_base(
                     "max_docs": 1,
                 },
             )
-            assert bad.isError is True
+            assert bad.is_error is True
 
     asyncio.run(body())
 
 
 def test_mcp_session_evaluate_with_new_optional_fields(
+    mode: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -165,16 +176,16 @@ def test_mcp_session_evaluate_with_new_optional_fields(
     monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
 
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             listed = await session.list_tools()
             ev_tool = next(t for t in listed.tools if t.name == "evaluate_chunking")
-            props = ev_tool.inputSchema["properties"]
+            props = ev_tool.input_schema["properties"]
             assert {"dataset_path", "generate_dataset", "retrieval_scope", "use_cache"} <= set(
                 props
             )
             assert "does NOT affect metrics" in props["top_k"]["description"]
             preview_tool = next(t for t in listed.tools if t.name == "preview_chunks")
-            assert "content_type" in preview_tool.inputSchema["properties"]
+            assert "content_type" in preview_tool.input_schema["properties"]
 
             raw = await session.call_tool(
                 "evaluate_chunking",
@@ -187,7 +198,7 @@ def test_mcp_session_evaluate_with_new_optional_fields(
                     "use_cache": False,
                 },
             )
-            assert raw.isError is False
+            assert raw.is_error is False
             out = _tool_payload(raw)
             assert out["dataset_summary"] == {"queries": 1, "source": "user_provided"}
             assert isinstance(out["warnings"], list)
@@ -205,12 +216,13 @@ def test_mcp_session_evaluate_with_new_optional_fields(
                 "evaluate_chunking",
                 {"path": str(corpus), "retrieval_scope": "global"},
             )
-            assert bad.isError is True
+            assert bad.is_error is True
 
     asyncio.run(body())
 
 
 def test_mcp_session_retrieval_mode_and_reranker(
+    mode: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -226,14 +238,14 @@ def test_mcp_session_retrieval_mode_and_reranker(
     monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
 
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             listed = await session.list_tools()
             for name in ("evaluate_chunking", "recommend_config"):
                 tool = next(t for t in listed.tools if t.name == name)
-                props = tool.inputSchema["properties"]
+                props = tool.input_schema["properties"]
                 assert {"retrieval_mode", "reranker"} <= set(props)
-                assert "retrieval_mode" not in tool.inputSchema.get("required", [])
-                assert "reranker" not in tool.inputSchema.get("required", [])
+                assert "retrieval_mode" not in tool.input_schema.get("required", [])
+                assert "reranker" not in tool.input_schema.get("required", [])
                 assert props["retrieval_mode"]["default"] == "dense"
                 assert set(props["retrieval_mode"]["enum"]) == {"dense", "bm25", "hybrid"}
                 assert "'bm25' extra" in props["retrieval_mode"]["description"]
@@ -250,7 +262,7 @@ def test_mcp_session_retrieval_mode_and_reranker(
                     "use_cache": False,
                 },
             )
-            assert raw.isError is False
+            assert raw.is_error is False
             out = _tool_payload(raw)
             assert out["results"]
             for r in out["results"]:
@@ -261,13 +273,13 @@ def test_mcp_session_retrieval_mode_and_reranker(
                 "evaluate_chunking",
                 {"path": str(corpus), "retrieval_mode": "sparse"},
             )
-            assert bad_mode.isError is True
+            assert bad_mode.is_error is True
 
             bad_reranker = await session.call_tool(
                 "evaluate_chunking",
                 {"path": str(corpus), "strategies": ["fixed_tokens"], "reranker": "local:"},
             )
-            assert bad_reranker.isError is True
+            assert bad_reranker.is_error is True
             assert "local:" in "".join(
                 b.text for b in bad_reranker.content if isinstance(b, TextContent)
             )
@@ -276,12 +288,13 @@ def test_mcp_session_retrieval_mode_and_reranker(
                 "recommend_config",
                 {"path": str(tmp_path), "retrieval_mode": "hybrid", "reranker": "dummy"},
             )
-            assert outside.isError is True
+            assert outside.is_error is True
 
     asyncio.run(body())
 
 
 def test_mcp_session_embedding_mode(
+    mode: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -296,13 +309,13 @@ def test_mcp_session_embedding_mode(
     monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
 
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             listed = await session.list_tools()
             for name in ("evaluate_chunking", "recommend_config"):
                 tool = next(t for t in listed.tools if t.name == name)
-                props = tool.inputSchema["properties"]
+                props = tool.input_schema["properties"]
                 assert "embedding_mode" in props
-                assert "embedding_mode" not in tool.inputSchema.get("required", [])
+                assert "embedding_mode" not in tool.input_schema.get("required", [])
                 assert props["embedding_mode"]["default"] == "independent"
                 assert set(props["embedding_mode"]["enum"]) == {"independent", "contextualized"}
                 desc = props["embedding_mode"]["description"]
@@ -319,7 +332,7 @@ def test_mcp_session_embedding_mode(
                     "use_cache": False,
                 },
             )
-            assert raw.isError is False
+            assert raw.is_error is False
             out = _tool_payload(raw)
             assert out["results"]
             for r in out["results"]:
@@ -335,19 +348,20 @@ def test_mcp_session_embedding_mode(
                     "retrieval_mode": "bm25",
                 },
             )
-            assert conflict.isError is True
+            assert conflict.is_error is True
             assert "bm25" in "".join(b.text for b in conflict.content if isinstance(b, TextContent))
 
             bad_mode = await session.call_tool(
                 "recommend_config",
                 {"path": str(corpus), "embedding_mode": "late"},
             )
-            assert bad_mode.isError is True
+            assert bad_mode.is_error is True
 
     asyncio.run(body())
 
 
 def test_mcp_session_generation_metrics(
+    mode: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -392,14 +406,14 @@ def test_mcp_session_generation_metrics(
     )
 
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             listed = await session.list_tools()
             for name in ("evaluate_chunking", "recommend_config"):
                 tool = next(t for t in listed.tools if t.name == name)
-                props = tool.inputSchema["properties"]
+                props = tool.input_schema["properties"]
                 assert props["generation_metrics"]["type"] == "boolean"
                 assert props["generation_metrics"]["default"] is False
-                assert "generation_metrics" not in tool.inputSchema.get("required", [])
+                assert "generation_metrics" not in tool.input_schema.get("required", [])
                 assert "ragas" in props["generation_metrics"]["description"]
 
             args = {
@@ -410,12 +424,12 @@ def test_mcp_session_generation_metrics(
                 "use_cache": False,
             }
             est = await session.call_tool("evaluate_chunking", {**args, "dry_run": True})
-            assert est.isError is False
+            assert est.is_error is False
             assert _tool_payload(est)["generation_llm_calls"] > 0
             assert not calls
 
             raw = await session.call_tool("evaluate_chunking", args)
-            assert raw.isError is False
+            assert raw.is_error is False
             out = _tool_payload(raw)
             assert calls
             for r in out["results"]:
@@ -423,19 +437,21 @@ def test_mcp_session_generation_metrics(
                 assert r["metrics"]["answer_relevancy"] == 0.8
 
             rec = await session.call_tool("recommend_config", args)
-            assert rec.isError is False
+            assert rec.is_error is False
             assert _tool_payload(rec)["best"]["metrics"]["faithfulness"] == 0.9
 
             monkeypatch.setattr(service, "ragas_installed", lambda: False)
             missing = await session.call_tool("evaluate_chunking", args)
-            assert missing.isError is True
+            assert missing.is_error is True
             text = "".join(b.text for b in missing.content if isinstance(b, TextContent))
             assert "chunktuner[ragas]" in text
 
     asyncio.run(body())
 
 
-def test_mcp_session_url_gate_and_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mcp_session_url_gate_and_repo(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from chunktuner.mcp import service
     from chunktuner.models import Document
 
@@ -457,30 +473,267 @@ def test_mcp_session_url_gate_and_repo(tmp_path: Path, monkeypatch: pytest.Monke
     args = {"path": url, "strategies": ["fixed_tokens"], "dry_run": True}
 
     async def body() -> None:
-        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+        async with Client(create_mcp_app(), mode=mode) as session:
             tools = {t.name: t for t in (await session.list_tools()).tools}
             for name in ("evaluate_chunking", "recommend_config"):
-                props = tools[name].inputSchema["properties"]
+                props = tools[name].input_schema["properties"]
                 assert "repo" in props
-                assert "repo" not in tools[name].inputSchema.get("required", [])
-            assert "url" in tools["preview_chunks"].inputSchema["properties"]
+                assert "repo" not in tools[name].input_schema.get("required", [])
+            assert "url" in tools["preview_chunks"].input_schema["properties"]
 
             off = await session.call_tool("evaluate_chunking", args)
-            assert off.isError is True
+            assert off.is_error is True
             assert "CHUNK_TUNER_ALLOW_URLS=1" in _tool_payload(off)
             assert calls == []
 
             monkeypatch.setenv("CHUNK_TUNER_ALLOW_URLS", "1")
             on = await session.call_tool("evaluate_chunking", args)
-            assert on.isError is False
+            assert on.is_error is False
             assert calls == [url]
 
             repo = await session.call_tool(
                 "evaluate_chunking",
                 {"path": str(tmp_path), "repo": True, "strategies": ["code_window"]},
             )
-            assert repo.isError is False
+            assert repo.is_error is False
             bad = await session.call_tool("recommend_config", {"path": url, "repo": True})
-            assert bad.isError is True
+            assert bad.is_error is True
 
     asyncio.run(body())
+
+
+def _text(result: CallToolResult) -> str:
+    return "".join(b.text for b in result.content if isinstance(b, TextContent))
+
+
+# Tool input contract (names, fields, defaults; "<req>" = required). Optional fields may be
+# added; nothing here may be removed or renamed without a version bump.
+_EVAL_FIELDS = {
+    "path": "<req>",
+    "use_case": "rag_qa",
+    "content_type": None,
+    "strategies": None,
+    "max_docs": 20,
+    "top_k": 5,
+    "embedding_model": None,
+    "dataset_path": None,
+    "generate_dataset": False,
+    "retrieval_scope": "document",
+    "retrieval_mode": "dense",
+    "reranker": None,
+    "embedding_mode": "independent",
+    "use_cache": True,
+    "generation_metrics": False,
+    "repo": False,
+}
+_TOOL_CONTRACT = {
+    "list_strategies": {"content_type": None},
+    "preview_chunks": {
+        "strategy_name": "<req>",
+        "text": None,
+        "config": None,
+        "content_type": "markdown",
+        "url": None,
+    },
+    "evaluate_chunking": {**_EVAL_FIELDS, "dry_run": False},
+    "recommend_config": _EVAL_FIELDS,
+}
+
+
+def test_mcp_tool_input_contract_and_output_schema(mode: str) -> None:
+    async def body() -> None:
+        async with Client(create_mcp_app(), mode=mode) as session:
+            tools = {t.name: t for t in (await session.list_tools()).tools}
+            assert set(tools) == set(_TOOL_CONTRACT)
+            for name, fields in _TOOL_CONTRACT.items():
+                schema = tools[name].input_schema
+                required = set(schema.get("required", []))
+                got = {
+                    k: "<req>" if k in required else v.get("default")
+                    for k, v in schema["properties"].items()
+                }
+                assert got == fields, name
+                # The injected MCP Context never leaks into the schema.
+                assert "ctx" not in schema["properties"]
+                out = tools[name].output_schema
+                assert out is not None and out["type"] == "object", name
+
+    asyncio.run(body())
+
+
+def test_mcp_structured_content(mode: str) -> None:
+    async def body() -> None:
+        async with Client(create_mcp_app(), mode=mode) as session:
+            listed = await session.call_tool("list_strategies", {})
+            assert listed.is_error is False
+            sc = listed.structured_content
+            assert isinstance(sc, dict) and set(sc) == {"result"}
+            assert sc["result"] == _tool_payload(listed)
+
+            prev = await session.call_tool(
+                "preview_chunks",
+                {"text": "alpha beta " * 20, "strategy_name": "fixed_tokens"},
+            )
+            sc = prev.structured_content
+            assert isinstance(sc, dict) and set(sc) == {"result"}
+            assert [c["text"] for c in sc["result"]] == [
+                json.loads(b.text)["text"] for b in prev.content if isinstance(b, TextContent)
+            ]
+
+    asyncio.run(body())
+
+
+def test_mcp_dict_tool_structured_content_and_error_text(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.mcp import service
+
+    base = tmp_path / "base"
+    corpus = base / "corpus"
+    corpus.mkdir(parents=True)
+    (corpus / "a.txt").write_text("Alpha sentence about apples. " * 40)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("nope")
+    monkeypatch.setenv("CHUNK_TUNER_BASE_DIR", str(base))
+    monkeypatch.delenv("CHUNK_TUNER_ALLOW_URLS", raising=False)
+    monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
+
+    async def body() -> None:
+        async with Client(create_mcp_app(), mode=mode) as session:
+            est = await session.call_tool(
+                "evaluate_chunking",
+                {"path": str(corpus), "strategies": ["fixed_tokens"], "dry_run": True},
+            )
+            assert est.is_error is False
+            assert est.structured_content == _tool_payload(est)
+            assert "total_tokens" in est.structured_content
+
+            # Caller errors keep their message (SDK v2 masks plain exceptions otherwise).
+            cases = [
+                ("recommend_config", {"path": str(outside)}, "CHUNK_TUNER_BASE_DIR"),
+                (
+                    "evaluate_chunking",
+                    {"path": str(corpus), "strategies": ["nope"]},
+                    "Unknown strategy name(s)",
+                ),
+                (
+                    "evaluate_chunking",
+                    {"path": "https://example.com/x"},
+                    "CHUNK_TUNER_ALLOW_URLS=1",
+                ),
+                ("preview_chunks", {"strategy_name": "fixed_tokens"}, "exactly one of text or url"),
+                (
+                    "evaluate_chunking",
+                    {"path": str(corpus), "dataset_path": "x.json", "generate_dataset": True},
+                    "mutually exclusive",
+                ),
+            ]
+            for tool, args, needle in cases:
+                res = await session.call_tool(tool, args)
+                assert res.is_error is True, (tool, args)
+                assert needle in _text(res), (tool, _text(res))
+
+            unknown = await session.call_tool("no_such_tool", {})
+            assert unknown.is_error is True
+
+    asyncio.run(body())
+
+
+def test_mcp_recommend_config_progress(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.mcp import service
+
+    base = tmp_path / "base"
+    corpus = base / "corpus"
+    corpus.mkdir(parents=True)
+    (corpus / "a.txt").write_text("Alpha sentence about apples. " * 40)
+    monkeypatch.setenv("CHUNK_TUNER_BASE_DIR", str(base))
+    monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
+    args = {"path": str(corpus), "strategies": ["fixed_tokens"], "use_cache": False}
+
+    async def body() -> None:
+        events: list[tuple[float, float | None, str | None]] = []
+
+        async def on_progress(progress: float, total: float | None, message: str | None) -> None:
+            events.append((progress, total, message))
+
+        async with Client(create_mcp_app(), mode=mode) as session:
+            plain = await session.call_tool("recommend_config", args)
+            assert plain.is_error is False
+            assert events == []
+
+            rec = await session.call_tool("recommend_config", args, progress_callback=on_progress)
+            assert rec.is_error is False
+            # Baseline fixed_tokens 512/0 + the 8 other fixed_tokens grid configs.
+            assert [e[0] for e in events] == list(range(1, 10))
+            assert {e[1] for e in events} == {9}
+            assert all(e[2] and e[2].startswith("fixed_tokens ") for e in events)
+            out = _tool_payload(rec)
+            best = _tool_payload(plain)["best"]
+            assert out["best"]["config"] == best["config"]
+            assert out["best"]["score"] == best["score"]
+
+            events.clear()
+            ev = await session.call_tool("evaluate_chunking", args, progress_callback=on_progress)
+            assert ev.is_error is False
+            assert [e[0] for e in events] == list(range(1, 10))
+            assert len(_tool_payload(ev)["results"]) == 9
+
+    asyncio.run(body())
+
+
+def test_mcp_resources_and_prompts(mode: str) -> None:
+    async def body() -> None:
+        async with Client(create_mcp_app(), mode=mode) as session:
+            uris = sorted(str(r.uri) for r in (await session.list_resources()).resources)
+            assert uris == ["doc://metrics_guide", "doc://overview", "doc://strategy_guidelines"]
+            for uri in uris:
+                read = await session.read_resource(uri)
+                assert read.contents and read.contents[0].text.startswith("# ")
+            prompts = {p.name: p for p in (await session.list_prompts()).prompts}
+            assert set(prompts) == {"explain_chunking_results", "design_eval_questions"}
+            got = await session.get_prompt(
+                "explain_chunking_results", {"best_strategy": "fixed_tokens 512"}
+            )
+            assert "fixed_tokens 512" in got.messages[0].content.text
+
+    asyncio.run(body())
+
+
+def test_mcp_stdio_subprocess(tmp_path: Path) -> None:
+    """Spawn ``python -m chunktuner.mcp.server`` and talk JSON-RPC over real stdin/stdout."""
+    import sys
+
+    from mcp import StdioServerParameters
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "chunktuner.mcp.server"],
+        env={"CHUNK_TUNER_BASE_DIR": str(tmp_path)},
+    )
+
+    async def body() -> None:
+        async with Client(params, mode="legacy") as session:
+            names = {t.name for t in (await session.list_tools()).tools}
+            assert names == set(_TOOL_CONTRACT)
+            res = await session.call_tool("list_strategies", {"content_type": "text"})
+            assert res.is_error is False
+            assert "fixed_tokens" in {r["name"] for r in res.structured_content["result"]}
+
+    asyncio.run(asyncio.wait_for(body(), timeout=60))
+
+
+def test_run_without_mcp_prints_install_hint(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from chunktuner.mcp import server
+
+    assert server._mcp_available() is True
+    monkeypatch.setattr(server, "_mcp_available", lambda: False)
+    with pytest.raises(SystemExit) as exc:
+        server.run()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "chunktuner[mcp]" in captured.err

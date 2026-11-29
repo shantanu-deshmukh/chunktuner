@@ -2,10 +2,10 @@
 
 
 def register_prompts(mcp: object) -> None:
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
 
-    if not isinstance(mcp, FastMCP):
-        raise TypeError("Expected FastMCP instance")
+    if not isinstance(mcp, MCPServer):
+        raise TypeError("Expected MCPServer instance")
 
     @mcp.prompt()
     def explain_chunking_results(

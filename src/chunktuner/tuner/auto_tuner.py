@@ -1,6 +1,7 @@
 """Grid search over strategies and configs."""
 
 import logging
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from chunktuner.chunking.registry import StrategyRegistry
@@ -18,6 +19,9 @@ from chunktuner.models import (
 )
 
 logger = logging.getLogger(__name__)
+
+# ``progress(done, total, message)``: called once per finished tuner config.
+ProgressFn = Callable[[int, int, str], None]
 
 # Strategies skipped when ``strategies`` is None; they run only when named explicitly.
 # ``late_chunking`` is a fixed-token fallback and would only duplicate ``fixed_tokens``;
@@ -150,6 +154,7 @@ class AutoTuner:
         parallel: bool = False,
         max_workers: int = 4,
         warm_cache: bool = False,
+        progress: ProgressFn | None = None,
     ) -> Recommendation:
         """Run full tuning and return the best chunking config.
 
@@ -179,6 +184,9 @@ class AutoTuner:
             warm_cache: When True with ``parallel``, pre-chunk and ``embed_documents`` all chunk
                 texts in the main process so workers using ``CachedEmbeddingFunction`` can hit the
                 same SQLite cache (requires WAL + ``check_same_thread=False`` on the cache DB).
+            progress: Optional ``progress(done, total, message)`` callback, called once per
+                finished config (baseline included, failed parallel runs too). It never changes
+                results; an exception it raises is logged and ignored.
 
         Returns:
             `Recommendation` with best config, ranked results, and optional baseline.
@@ -236,6 +244,22 @@ class AutoTuner:
                 if bl_cfg is not None and name == bl_cfg.name and cfg.params == bl_cfg.params:
                     continue
                 jobs.append((name, dict(params)))
+
+        total = len(jobs) + (1 if baseline_res is not None else 0)
+        done = 0
+
+        def _tick(name: str, params: dict) -> None:
+            nonlocal done
+            done += 1
+            if progress is None:
+                return
+            try:
+                progress(done, total, f"{name} {params}")
+            except Exception as exc:  # a broken callback must not abort tuning
+                logger.warning("progress callback failed: %s", exc)
+
+        if baseline_res is not None and bl_cfg is not None:
+            _tick(bl_cfg.name, bl_cfg.params)
 
         if parallel and jobs and warm_cache:
             contextual = self.evaluator.embedding_mode == "contextualized"
@@ -298,21 +322,23 @@ class AutoTuner:
                     fut = pool.submit(mp_evaluate_task, t)
                     fut_to_task[fut] = t
                 for fut in as_completed(fut_to_task):
+                    t = fut_to_task[fut]
                     try:
                         results.append(EvalResult.model_validate(fut.result()))
                     except Exception as exc:
-                        t = fut_to_task[fut]
                         logger.error(
                             "Parallel eval failed for strategy=%r params=%r: %s",
                             t["strategy_name"],
                             t["config"],
                             exc,
                         )
+                    _tick(t["strategy_name"], t["config"]["params"])
         else:
             for name, params in jobs:
                 strat = self.strategies.get(name)
                 cfg = ChunkConfig(name=name, params=params)
                 results.append(self.evaluator.evaluate(strat, cfg, sampled, ds, scorer=self.scorer))
+                _tick(name, params)
 
         if not results:
             raise RuntimeError("No evaluation results; check strategy names and filters")

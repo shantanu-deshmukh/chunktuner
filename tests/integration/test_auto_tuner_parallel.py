@@ -578,3 +578,20 @@ def test_embed_task_fields_unknown_class_raises() -> None:
     cache_less = CachedEmbeddingFunction.__new__(CachedEmbeddingFunction)
     with pytest.raises(ValueError, match="CachedEmbeddingFunction"):
         _embed_task_fields(cache_less)
+
+
+def test_parallel_progress_counts_every_config(fixture_docs) -> None:
+    events: list[tuple[int, int]] = []
+    tuner = AutoTuner(
+        build_full_registry(), Evaluator(DummyEmbeddingFunction()), ScoreCalculator("rag_qa")
+    )
+    rec = tuner.recommend(
+        fixture_docs,
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        parallel=True,
+        max_workers=2,
+        progress=lambda d, t, m: events.append((d, t)),
+    )
+    assert len(rec.ranked) == 9
+    assert events == [(i, 9) for i in range(1, 10)]

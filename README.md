@@ -160,7 +160,9 @@ uv run python run_benchmark.py --fixture --num-transcripts 2
 
 ## MCP server (Claude Desktop)
 
-Python **FastMCP** (`chunk-tune-mcp`, stdio). No Node.js build. See [docs/mcp_setup.md](docs/mcp_setup.md).
+A pure-Python stdio server (`chunk-tune-mcp`) built on the MCP Python SDK v2 (`mcp>=2.3,<3`, `MCPServer`). No Node.js build. See [docs/mcp_setup.md](docs/mcp_setup.md).
+
+<!-- mcp-name: io.github.shantanu-deshmukh/chunktuner -->
 
 Add to your `.mcp.json`:
 
@@ -178,7 +180,14 @@ Add to your `.mcp.json`:
 }
 ```
 
-Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `recommend_config`. `evaluate_chunking` and `recommend_config` accept optional `dataset_path`, `generate_dataset`, `retrieval_scope`, `retrieval_mode`, `reranker`, `embedding_mode`, `use_cache` and `generation_metrics` fields, and their responses include a `warnings` list. See [docs/mcp_setup.md](docs/mcp_setup.md).
+Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `recommend_config`.
+
+- `evaluate_chunking` and `recommend_config` accept optional `dataset_path`, `generate_dataset`, `retrieval_scope`, `retrieval_mode`, `reranker`, `embedding_mode`, `use_cache`, `generation_metrics` and `repo` fields.
+- Their responses include a `warnings` list.
+- Every tool returns structured content (`structuredContent`) with an output schema, alongside the JSON text.
+- Both tools send progress notifications per evaluated config when the client asks for progress.
+
+See [docs/mcp_setup.md](docs/mcp_setup.md). The repository also has MCP Registry metadata (`server.json`) and a uv-type `.mcpb` bundle (`packaging/mcpb/`).
 
 ---
 

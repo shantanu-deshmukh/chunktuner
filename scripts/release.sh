@@ -4,7 +4,8 @@
 #
 # What this does:
 #   1. Validates the version and checks for conflicts
-#   2. Updates pyproject.toml version and refreshes uv.lock
+#   2. Updates pyproject.toml version and refreshes uv.lock; syncs the MCP Registry
+#      server.json and the .mcpb bundle metadata (scripts/sync_mcp_versions.py)
 #   3. Promotes [Unreleased] → [version] in CHANGELOG.md
 #   4. Commits, creates annotated tag, pushes both
 #      → pushing the tag triggers .github/workflows/publish.yml (PyPI)
@@ -91,6 +92,9 @@ rm -f "$PYPROJECT.bak"
 uv lock
 echo "  uv.lock: chunktuner → $VERSION"
 
+python3 "$REPO_ROOT/scripts/sync_mcp_versions.py" "$VERSION"
+echo "  server.json + packaging/mcpb: → $VERSION"
+
 # ── 3. Promote [Unreleased] in CHANGELOG.md ───────────────────────────────────
 
 CHANGELOG="$REPO_ROOT/CHANGELOG.md"
@@ -116,7 +120,8 @@ fi
 
 # ── 4. Commit, tag, push ───────────────────────────────────────────────────────
 
-git add "$PYPROJECT" "$CHANGELOG" "$REPO_ROOT/uv.lock"
+git add "$PYPROJECT" "$CHANGELOG" "$REPO_ROOT/uv.lock" "$REPO_ROOT/server.json" \
+  "$REPO_ROOT/packaging/mcpb/manifest.json" "$REPO_ROOT/packaging/mcpb/pyproject.toml"
 git commit -m "chore: bump version to $VERSION"
 echo "  committed version bump"
 
@@ -136,3 +141,7 @@ gh release create "$TAG" \
 echo ""
 echo "Done! GitHub Release created for $TAG."
 echo "PyPI publish is running in CI — check: https://github.com/shantanu-deshmukh/chunktuner/actions"
+echo ""
+echo "After the PyPI release is live (manual, needs your accounts):"
+echo "  MCP Registry:  mcp-publisher login github && mcp-publisher publish"
+echo "  .mcpb bundle:  ./scripts/build_mcpb.sh && gh release upload $TAG dist/chunktuner-$VERSION.mcpb"
