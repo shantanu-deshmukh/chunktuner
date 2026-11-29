@@ -808,8 +808,8 @@ def format_summary(rec: Recommendation) -> str:
 
 
 _LATE_CHUNKING_NOTE = (
-    "¹ late_chunking currently uses fixed token windows internally. "
-    "Per-token embedding model required for full late-pooling support."
+    "¹ late_chunking is a fixed-token fallback. True late chunking is on the embedding side: "
+    "chunk-tune --embedding-mode contextualized with a local:<hf-id> model (extra 'late')."
 )
 _DISQUALIFIED_THRESHOLD = 0.3
 
@@ -990,7 +990,7 @@ def run_benchmark_cli(argv: list[str] | None = None) -> Recommendation:
         metavar="MODEL",
         help=(
             "LLM for agentic strategy, optional LLM dataset generation, and generation metrics. "
-            "Examples: gemini/gemini-1.5-flash, claude-3-haiku-20240307, openai/llama-3.2-3b-instruct."
+            "Examples: gemini/gemini-3.8-flash, claude-haiku-5-5, openai/llama-3.2-3b-instruct."
         ),
     )
     p.add_argument(

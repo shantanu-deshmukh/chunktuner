@@ -23,7 +23,7 @@ Optional: API keys for your embedding provider (e.g. `OPENAI_API_KEY`) when you 
 |-------|---------|
 | `chunktuner[docling]` | PDF, DOCX, PPTX ingestion |
 | `chunktuner[ragas]` | Faithfulness / answer relevancy metrics (`--generation-metrics`) |
-| `chunktuner[semantic]` | `semantic` strategy (semchunk) |
+| `chunktuner[semantic]` | `semantic` and `markdown_semantic` strategies (semchunk) |
 | `chunktuner[code]` | Tree-sitter `code_ast` strategy (Python, JavaScript, TypeScript/TSX, Go, Java, Rust, C, C++ grammars) |
 | `chunktuner[mcp]` | MCP server (`chunk-tune-mcp`) |
 | `chunktuner[bm25]` | BM25 and hybrid retrieval (`--retrieval-mode bm25` or `hybrid`) |
@@ -88,7 +88,7 @@ result = tuner.recommend(
 print(result.best.config)
 ```
 
-Use `ingest_path` when you have a single file, or `ingest_dir` for a tree. From the CLI, any command also takes an http(s) URL, and `--repo` walks a local code repository. See [Python API](python_api.md) for `URLIngestor`, `RepoIngestor`, caching, and parallel tuning.
+Use `ingest_path` when you have a single file, or `ingest_dir` for a tree. From the CLI, every command except `cache` also takes an http(s) URL, and `--repo` (not on `preview`) walks a local code repository. See [Python API](python_api.md) for `URLIngestor`, `RepoIngestor`, caching, and parallel tuning.
 
 ---
 

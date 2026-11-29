@@ -40,6 +40,7 @@ from chunktuner.cli.common import (
     retrieval_scope_option,
     select_supported_docs,
     tokenizer_encoding,
+    validate_use_case,
     warn,
     warn_reranker_overflow,
     ws_setting,
@@ -91,7 +92,7 @@ def register(app: typer.Typer) -> None:
             "--llm-model",
             help=(
                 "LLM for agentic strategy and generation metrics. Defaults to llm_model in "
-                ".autochunk.yaml. Examples: claude-3-haiku-20240307, gemini/gemini-1.5-flash, "
+                ".autochunk.yaml. Examples: claude-haiku-5-5, gemini/gemini-3.8-flash, "
                 "openai/llama-3.2-3b-instruct (with --api-base for local servers)."
             ),
         ),
@@ -114,6 +115,7 @@ def register(app: typer.Typer) -> None:
         check_dataset_flags(dataset, generate_dataset)
         ws = load_workspace(config)
         use_case = ws_setting(ws, "use_case", use_case, DEFAULT_USE_CASE)
+        validate_use_case(use_case)
         max_docs = ws_setting(ws, "max_docs", max_docs, 20)
         resolved_api_base, resolved_api_key = resolve_provider_config(ws)
         resolved_api_base = api_base or resolved_api_base

@@ -2,7 +2,7 @@
 
 ## `.autochunk.yaml`
 
-Created in the **current directory** by `chunk-tune init`. Merged at runtime with defaults when keys are missing.
+Created in the **current directory** by `chunk-tune init`. Merged at runtime with defaults when keys are missing. Unknown keys are ignored.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -11,11 +11,11 @@ Created in the **current directory** by `chunk-tune init`. Merged at runtime wit
 | `llm_model` | string | `gpt-4o-mini` | Default LLM id for LiteLLM (agentic, generation metrics answers and RAGAS judge, dataset builders) |
 | `api_base` | string or null | `null` | Optional OpenAI-compatible base URL (LM Studio, Ollama, Azure, vLLM) |
 | `api_key` | string or null | `null` | Optional explicit API key; prefer `CHUNKTUNER_API_KEY` in environments where YAML should stay secret-free |
-| `use_case` | string | `rag_qa` | Default scoring profile for `evaluate` / `compare` / `recommend` when `--use-case` is not passed |
+| `use_case` | string | `rag_qa` | Default scoring profile for `evaluate` / `compare` / `recommend` when `--use-case` is not passed: `rag_qa`, `search`, `summarization` or `code_assist` (any other value exits 2) |
 | `max_docs` | int | `100` | Document cap for `evaluate` / `compare` / `recommend` / `estimate` when `--max-docs` is not passed; if the key is absent each command keeps its own default (`evaluate` / `recommend` 20, `compare` 15, `estimate` 100) |
 | `max_tokens_per_run` | int | `250_000` | If set, `evaluate` / `compare` / `recommend` compute the `chunk-tune estimate` token total; over the cap they exit 1 unless `--yes` (then warn and continue) |
 | `top_k` | int | `5` | Kept for compatibility; no effect on metrics (effective k comes from the 2000-token context budget) |
-| `cache_dir` | string | `~/.cache/chunktuner` | SQLite and cache root |
+| `cache_dir` | string | `~/.cache/chunktuner` | SQLite and cache root. `chunk-tune init` writes the absolute path. An empty string (`cache_dir: ""`) uses `CHUNKTUNER_CACHE_DIR`, else `~/.cache/chunktuner` |
 | `log_level` | string | `INFO` | Level for `chunktuner` loggers in CLI commands (stderr); not used by the MCP server |
 | `strip_patterns` | list of string | `[]` | Regex patterns removed from every document at ingest (`evaluate` / `compare` / `recommend` / `estimate` / `preview`); chunk offsets refer to the stripped text |
 | `tokenizer_encoding` | string | `cl100k_base` | tiktoken encoding for chunking, evaluation, and `analyze` / `preview` / `estimate` token counts (including the `max_tokens_per_run` check and `AutoTuner(parallel=True)` workers) |
@@ -26,9 +26,9 @@ Created in the **current directory** by `chunk-tune init`. Merged at runtime wit
 
 `analyze`, `preview`, `estimate`, `evaluate`, `recommend`, `compare` and `cache` accept `--config /path/to/.autochunk.yaml` to point elsewhere.
 
-Precedence: CLI flag > key present in `.autochunk.yaml` > command default. `chunk-tune init` writes `use_case`, `max_docs: 100`, `max_tokens_per_run: 250000` and `log_level: INFO`, so in an init-created workspace those values apply.
+Precedence: CLI flag > key present in `.autochunk.yaml` > command default. `chunk-tune init` writes `use_case`, `max_docs: 100`, `max_tokens_per_run: 250000` and `log_level: INFO`, so in an init-created workspace those values apply. It does not write `api_key`, `tokenizer_encoding` or `generation_metrics`; add them by hand if you need them.
 
-An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mode` or `embedding_mode`, an empty `reranker` or `embedding_model: local`) makes the command exit 2 with `Error: invalid <path>: <key>: <problem>` on stderr.
+An `.autochunk.yaml` with an invalid value (for example an unknown `use_case`, `retrieval_mode` or `embedding_mode`, an empty `reranker` or `embedding_model: local`) makes every command that reads it (including `cache stats|clear`) exit 2 with `Error: invalid <path>: <key>: <problem>` on stderr.
 
 ---
 
@@ -36,7 +36,7 @@ An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mo
 
 | Variable | Effect |
 |----------|--------|
-| `CHUNKTUNER_CACHE_DIR` | Used by `default_cache_dir()`; applies only when `cache_dir` is empty in the workspace config |
+| `CHUNKTUNER_CACHE_DIR` | Used by `default_cache_dir()`; applies only when the workspace config sets `cache_dir: ""` explicitly (the default `cache_dir` is `~/.cache/chunktuner`, and the MCP server always uses that default) |
 | `CHUNK_TUNER_BASE_DIR` | **MCP / API security**: corpus root; every tool path must resolve under this directory |
 | `CHUNK_TUNER_ALLOW_URLS` | **MCP / API security**: set to `1` to let tools take an http(s) URL as `path` (and `url` in `preview_chunks`); any other value or unset rejects URLs. Fetches always go through the SSRF guard (public addresses only, re-checked on every redirect, 10 MB / 30 s cap, HTML / text / markdown / PDF only) |
 | `CHUNKTUNER_API_BASE` | Optional API base URL for LiteLLM (CLI fallback when `api_base` is unset in YAML; used by MCP server) |

@@ -4,7 +4,7 @@ chunktuner benchmarks chunking strategies; LangChain handles retrieval, chains, 
 
 ## Typical workflow
 
-1. Run `chunk-tune recommend ./my_docs --use-case rag_qa` (add `--output-format yaml` if you want machine-readable output).
+1. Run `chunk-tune recommend ./my_docs --use-case rag_qa --strategies recursive_character --no-baseline` (add `--output-format yaml` if you want machine-readable output). Without `--strategies` and `--no-baseline`, the `fixed_tokens` baseline or another strategy can win, and the example below exits.
 2. Parse the `best` entry from the printed YAML/JSON: it matches `Recommendation.model_dump()` — see `chunktuner.models.Recommendation` and `EvalResult` (`best.config` is a `ChunkConfig`: fields `name` and `params`).
 3. Map the winning `recursive_character` params to [`RecursiveCharacterTextSplitter`](https://python.langchain.com/docs/how_to/recursive_text_splitter/) (character-based `chunk_size` / `chunk_overlap`).
 
@@ -20,7 +20,8 @@ from pathlib import Path
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Save CLI output first, e.g.:
-#   chunk-tune recommend ./my_docs --use-case rag_qa --output-format yaml > recommend.yaml
+#   chunk-tune recommend ./my_docs --use-case rag_qa --strategies recursive_character \
+#     --no-baseline --output-format yaml > recommend.yaml
 data = yaml.safe_load(Path("recommend.yaml").read_text())
 cfg = data["best"]["config"]
 if cfg["name"] != "recursive_character":

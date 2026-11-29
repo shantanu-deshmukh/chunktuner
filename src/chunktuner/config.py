@@ -7,7 +7,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
-from chunktuner.models import EmbeddingMode, RetrievalMode
+from chunktuner.models import EmbeddingMode, RetrievalMode, UseCase
 
 # Default tiktoken encoding (GPT-4 / cl100k family)
 DEFAULT_TOKENIZER_ENCODING = "cl100k_base"
@@ -30,7 +30,7 @@ class WorkspaceConfig(BaseModel):
     llm_model: str = DEFAULT_LLM_MODEL
     api_base: str | None = None
     api_key: str | None = None
-    use_case: str = "rag_qa"
+    use_case: UseCase = "rag_qa"
     max_docs: int = 100
     max_tokens_per_run: int = 250_000
     top_k: int = DEFAULT_TOP_K
@@ -137,7 +137,7 @@ def default_init_yaml() -> dict[str, Any]:
         # local sentence-transformers (extra 'late'; downloads a Hugging Face model).
         "embedding_model": None,
         # llm_model: used for agentic chunking and generation metrics only.
-        # Alternatives: claude-3-haiku-20240307 (Anthropic), gemini/gemini-2.0-flash (Google),
+        # Alternatives: claude-haiku-5-5 (Anthropic), gemini/gemini-3.8-flash (Google),
         # openai/<id> for local servers.
         "llm_model": DEFAULT_LLM_MODEL,
         "api_base": None,

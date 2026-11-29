@@ -4,7 +4,7 @@ chunktuner ranks chunking strategies on **your** corpus; Haystack runs preproces
 
 ## Typical workflow
 
-1. Run `chunk-tune recommend ./my_docs --use-case rag_qa --output-format yaml` and parse `best.config` (`ChunkConfig`: `name`, `params`).
+1. Run `chunk-tune recommend ./my_docs --use-case rag_qa --strategies recursive_character --no-baseline --output-format yaml` and parse `best.config` (`ChunkConfig`: `name`, `params`). `--strategies recursive_character --no-baseline` keeps the winner a `recursive_character` config; otherwise the `fixed_tokens` baseline often wins.
 2. Map character-oriented params (e.g. `chunk_size_chars` from `recursive_character`) to Haystack’s [`DocumentSplitter`](https://docs.haystack.deepset.ai/docs/documentsplitter) units (`split_by="word"` uses word counts, not characters). Calibrate `split_length` / `split_overlap` empirically or by approximating words ≈ chars / 5 for rough English prose.
 
 ## Example: Haystack `Document` from chunktuner chunks

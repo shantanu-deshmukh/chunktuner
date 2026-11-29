@@ -457,3 +457,30 @@ def test_dry_run_generation_metrics_cost(corpus: Path, monkeypatch: pytest.Monke
     trivial = evaluate_chunking_impl(str(corpus), "rag_qa", dry_run=True, generation_metrics=True)
     assert trivial["generation_llm_calls"] == 0
     assert any("generation_metrics skipped" in w for w in trivial["warnings"])
+
+
+_USE_CASE_ERROR = (
+    "Unknown use_case 'bogus'. Valid choices: ['rag_qa', 'search', 'summarization', 'code_assist']"
+)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_unknown_use_case_rejected_before_ingest(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    def no_ingest(*_a: object, **_k: object) -> None:
+        raise AssertionError("ingested before validating use_case")
+
+    monkeypatch.setattr(service, "_ingest", no_ingest)
+    with pytest.raises(ValueError) as exc:
+        evaluate_chunking_impl(str(corpus), "bogus", dry_run=dry_run)
+    assert str(exc.value) == _USE_CASE_ERROR
+    with pytest.raises(ValueError) as exc:
+        recommend_config_impl(str(corpus), "bogus")
+    assert str(exc.value) == _USE_CASE_ERROR
+
+
+@pytest.mark.parametrize("use_case", ["rag_qa", "search", "summarization", "code_assist"])
+def test_valid_use_cases_accepted(corpus: Path, use_case: str) -> None:
+    out = evaluate_chunking_impl(str(corpus), use_case, strategies=["fixed_tokens"], dry_run=True)
+    assert out["total_tokens"] > 0

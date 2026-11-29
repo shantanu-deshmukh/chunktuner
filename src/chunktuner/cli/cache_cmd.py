@@ -6,10 +6,9 @@ import typer
 
 from chunktuner.cache.chunk_cache import ChunkCache
 from chunktuner.cache.embedding_cache import EmbeddingCache, default_embedding_db_path
-from chunktuner.cli.common import load_workspace_path
+from chunktuner.cli.common import load_workspace
 from chunktuner.config import (
     DEFAULT_EMBEDDING_MODEL,
-    load_workspace_config,
     workspace_cache_dir,
 )
 
@@ -31,7 +30,7 @@ def register(app: typer.Typer) -> None:
             help=MODEL_FILTER_HELP,
         ),
     ) -> None:
-        ws = load_workspace_config(load_workspace_path(config))
+        ws = load_workspace(config)
         effective_model = model or ws.embedding_model or DEFAULT_EMBEDDING_MODEL
         cache_dir = workspace_cache_dir(ws)
         db = default_embedding_db_path(cache_dir)
@@ -52,7 +51,7 @@ def register(app: typer.Typer) -> None:
             help=MODEL_FILTER_HELP,
         ),
     ) -> None:
-        ws = load_workspace_config(load_workspace_path(config))
+        ws = load_workspace(config)
         effective_model = model or ws.embedding_model or DEFAULT_EMBEDDING_MODEL
         cache_dir = workspace_cache_dir(ws)
         db = default_embedding_db_path(cache_dir)

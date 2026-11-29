@@ -147,6 +147,17 @@ def test_invalid_reranker_spec(client: tuple[TestClient, Path, Path], route: str
     assert "local:" in r.json()["detail"]
 
 
+@pytest.mark.parametrize("route", ["/evaluate_chunking", "/recommend_config"])
+def test_unknown_use_case_is_400(client: tuple[TestClient, Path, Path], route: str) -> None:
+    c, _, corpus = client
+    r = c.post(route, json={"path": str(corpus), "use_case": "bogus"})
+    assert r.status_code == 400
+    assert r.json()["detail"] == (
+        "Unknown use_case 'bogus'. Valid choices: "
+        "['rag_qa', 'search', 'summarization', 'code_assist']"
+    )
+
+
 def test_recommend_config_hybrid_dummy_reranker(client: tuple[TestClient, Path, Path]) -> None:
     from tests._extras import require_extra
 

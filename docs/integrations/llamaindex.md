@@ -4,7 +4,7 @@ chunktuner selects chunk sizes and strategies using retrieval metrics; LlamaInde
 
 ## Typical workflow
 
-1. Run `chunk-tune recommend ./my_docs --use-case rag_qa --output-format yaml` and capture stdout to a file.
+1. Run `chunk-tune recommend ./my_docs --use-case rag_qa --strategies recursive_character --no-baseline --output-format yaml` and capture stdout to a file. `--strategies recursive_character --no-baseline` keeps the winner a `recursive_character` config; otherwise the `fixed_tokens` baseline often wins.
 2. Read `best.config` from the YAML (`name` + `params` on `ChunkConfig` in `chunktuner.models`).
 3. Configure a LlamaIndex node parser / splitter to approximate the same effective chunk size. **Important:** chunktuner’s `recursive_character` measures `chunk_size_chars` in **characters**; LlamaIndex [`SentenceSplitter`](https://docs.llamaindex.ai/en/stable/api_reference/node_parsers/sentence_splitter/) defaults are often expressed in **tokens** — convert or calibrate for your tokenizer (see LlamaIndex docs for your version).
 

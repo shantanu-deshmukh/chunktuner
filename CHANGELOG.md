@@ -17,6 +17,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `ValueError` / `RuntimeError` from the library) still return `isError` with the message. Any
   other unexpected exception now returns only `Error executing tool <name>` (SDK v2 hides its
   text); the traceback is logged to stderr.
+- The `ragas` extra is now `ragas>=0.4.4,<0.5` and `datasets>=4.0.0` (was `ragas>=0.3.2,<0.4`,
+  `datasets>=2.14.7`). Generation metrics use the RAGAS 0.4 metrics collections, judged by the
+  configured LiteLLM model instead of a default OpenAI model. RAGAS still installs `openai`,
+  `langchain`, `langchain-openai`, `instructor` and `scikit-network`; chunktuner does not use
+  them for judging.
+- `RagasBridge` is now `RagasBridge(model, *, api_base=None, api_key=None, embedding_fn=None)`
+  and `compute(questions, contexts, answers, query_ids=None)` (no ground truths): generation
+  metrics no longer use the answer-span text as a reference. `RagasBridge.is_configured()` is
+  removed.
+- The `rag_qa` default weights no longer include `faithfulness` (was 0.10): generation
+  metrics are report-only. Default scores are unchanged (it was always `None`, scored as 0);
+  library users who enabled generation metrics will see `rag_qa` scores change. Custom
+  weights can still use `faithfulness` and `answer_relevancy`.
+- `AutoTuner.recommend()` without an explicit strategy list no longer runs `agentic`
+  (it calls an LLM); like `late_chunking`, it runs only when named. The CLI and MCP defaults
+  are unchanged.
+- `.autochunk.yaml` keys `use_case`, `max_docs`, `max_tokens_per_run`, `strip_patterns`,
+  `tokenizer_encoding` and `log_level` are now applied (they were stored but ignored). A CLI
+  flag still wins; a key missing from the file leaves the command default. Because
+  `chunk-tune init` writes `max_docs: 100` and `max_tokens_per_run: 250000`, workspaces
+  created by `init` now evaluate up to 100 documents (was 20, or 15 for `compare`) and stop
+  when the estimated tokens exceed 250k unless `--yes` is given.
+- `code_ast` no longer treats a code document with no language (or an unknown one) as Python;
+  it falls back to `code_window`. Set `Document.language` (e.g. `"python"`) for documents
+  built by hand.
+- `.tsx` files now get `language="tsx"` (was `typescript`) so they are parsed with the TSX
+  grammar.
+- `URLIngestor`: `text/plain` responses become `text` documents (previously `markdown`);
+  `metadata` gains `final_url`.
+- `estimate` skips documents the selected strategies cannot chunk, with the same warning as
+  `evaluate`, and exits 1 if none remain (it used to count them, or print a zero estimate).
+- The `code` extra requires `tree-sitter>=0.25` (was `>=0.22`), `tree-sitter-python>=0.23`
+  and `tree-sitter-javascript>=0.25` (both were unpinned).
 
 ### Added
 
@@ -31,19 +64,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `chunktuner` console script: the same stdio MCP server as `chunk-tune-mcp`, named after the
   package so `uvx --with 'mcp[cli]>=2.3,<3' chunktuner` works. Both exit 1 with an install hint
   when `mcp` 2.x is missing.
+- `chunktuner --help` / `chunk-tune-mcp --help` (or `-h`) print usage and exit 0 instead of
+  starting the stdio server.
 - MCP Registry metadata (`server.json`, `io.github.shantanu-deshmukh/chunktuner`, PyPI / `uvx`) and
   a uv-type `.mcpb` bundle (`packaging/mcpb/`, built with `scripts/build_mcpb.sh`).
   `scripts/release.sh` keeps their versions in sync (`scripts/sync_mcp_versions.py`).
-
 - URL and repository inputs. `analyze`, `estimate`, `evaluate`, `compare`, `recommend` and
   `preview` accept an `http://` / `https://` URL (one document: HTML, plain text, markdown, or
   PDF with the `docling` extra). `--repo` (all but `preview`) walks a local directory with
   `RepoIngestor`, skipping `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`.
   Remote git URLs are not cloned. Without `--repo`, local file and directory handling is unchanged.
 - MCP / HTTP API: `path` accepts an http(s) URL only when `CHUNK_TUNER_ALLOW_URLS=1`; otherwise
-  it is rejected before any network access. New optional fields: `repo` on `evaluate_chunking` /
-  `recommend_config` (directory under `CHUNK_TUNER_BASE_DIR`) and `url` on `preview_chunks`. (`text` is
-  now optional: pass exactly one of `text` / `url`).
+  it is rejected before any network access. New optional fields: `repo` (boolean) on
+  `evaluate_chunking` / `recommend_config` treats `path` as a code repository under
+  `CHUNK_TUNER_BASE_DIR`, and `url` on `preview_chunks` (`text` is now optional: pass exactly
+  one of `text` / `url`).
 - User datasets can reference a URL document by its URL in `document_id`.
 - `paragraph_group` strategy: groups consecutive blank-line paragraphs
   (`paragraphs_per_chunk`, `overlap_paragraphs`) under a `max_tokens` cap; a paragraph over
@@ -63,8 +98,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   string. The CLI asks for confirmation before a LiteLLM (paid) reranker unless `--yes`.
   New `Reranker` protocol and `chunktuner.eval.rerankers` / `chunktuner.eval.lexical`
   modules.
-- Optional extras `bm25` (`bm25s`) and `late` (`sentence-transformers`, for the local
-  reranker); both are included in `all`.
+- Optional extras `bm25` (`bm25s`) and `late` (`sentence-transformers`, which installs
+  `torch`: the local reranker, local embeddings and late chunking); both are included in
+  `all`.
 - `EvalMetrics.retrieval_mode`, `reranker` and `reranker_overflow_ratio` (share of chunks
   longer than the reranker's input window); the CLI warns on stderr when the ratio is above 0.
 - `estimate` notes that `bm25` makes no embedding calls (embedding tokens, cost and wall time
@@ -80,9 +116,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tokens / 16K chunks, 32K tokens per document). `contextualized` with `retrieval_mode bm25`
   exits 2 (MCP: error; HTTP: 400). The default `independent` leaves scores unchanged.
 - Local embeddings: `embedding_model` accepts `local:<hf-model-id>` (sentence-transformers,
-  `late` extra) in both modes. Local models skip the external-API confirmation and the
-  `max_tokens_per_run` check, and `estimate` reports their cost as 0. A bare `local` or
-  `local:` is rejected (exit 2).
+  `late` extra) in both modes; `embedding_from_workspace`, the CLI and the MCP / HTTP tools
+  run it locally instead of passing the string to LiteLLM. Local models skip the external-API
+  confirmation and the `max_tokens_per_run` check, and `estimate` reports their cost as 0.
+  `.autochunk.yaml` `embedding_model` is validated: a bare `local` or `local:` is rejected
+  (exit 2).
+- `chunk-tune init` also writes `retrieval_mode: dense`, `reranker: null` and
+  `embedding_mode: independent`.
 - Contextualized vectors are cached in the same SQLite embedding cache, keyed by model,
   document hash, all chunk spans and the chunk's span; `cache clear --model` covers them.
 - `EvalMetrics.embedding_mode` (`independent` / `contextualized`; `None` for `bm25`).
@@ -90,7 +130,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `SentenceTransformerEmbeddingFunction` and the `chunktuner.eval.contextual_embeddings`
   module (`DummyContextualizedEmbeddingFunction`, `LateChunkingEmbeddingFunction`,
   `LiteLLMContextualizedEmbeddingFunction`). `estimate` adds a note in contextualized mode.
-  The `late` extra now also covers local embeddings and late chunking.
 - Generation metrics on the CLI and MCP: `--generation-metrics/--no-generation-metrics` on
   `evaluate`, `compare` and `recommend` (`.autochunk.yaml`: `generation_metrics`, default
   `false`, not written by `init`; MCP `evaluate_chunking` / `recommend_config` and HTTP:
@@ -102,8 +141,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   them only when they ran. Without the `ragas` extra the CLI exits 1 with an install hint
   (MCP: error; HTTP: 400).
 - `estimate --generation-metrics` (or `generation_metrics: true`) estimates their LLM
-  calls (about 6 per eval query per config), tokens and USD; new `CostEstimate` fields
-  `generation_model`, `generation_llm_calls`, `generation_tokens` and
+  calls (about 6 per eval query per config), tokens and USD; `estimate
+  --no-generation-metrics` overrides `generation_metrics: true` in the yaml. New
+  `CostEstimate` fields `generation_model`, `generation_llm_calls`, `generation_tokens` and
   `generation_cost_usd` (also on the MCP `evaluate_chunking` dry run with
   `generation_metrics: true`). `evaluate`, `compare` and `recommend` ask for confirmation
   with that estimate unless `--yes`. New `estimate_generation_metrics()` in
@@ -118,8 +158,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their item, and the `;` after a C/C++ struct stays with the struct. Other languages still
   fall back to `code_window`.
 - The `code` extra adds the grammar wheels `tree-sitter-typescript`, `-go`, `-java`, `-rust`,
-  `-c` and `-cpp` (`tree-sitter-javascript` was already listed) and requires
-  `tree-sitter>=0.25`.
+  `-c` and `-cpp` (`tree-sitter-javascript` was already listed).
 - Ingestion collects `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.cc`, `.cxx`, `.hpp`, `.hh`,
   `.hxx` and `.h` files as code (`.h` is parsed as C++, whose grammar also handles C headers).
   `FileIngestor` now also collects `.tsx`.
@@ -133,37 +172,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   followed manually with every hop re-checked (5 max); responses are capped at 10 MB and 30 s;
   only HTML, plain text, markdown and PDF are accepted; proxy environment variables are ignored;
   `User-Agent: chunktuner/<version>`. Refusals raise `URLGuardError` (a `ValueError`).
-- `URLIngestor`: `text/plain` responses become `text` documents (previously `markdown`);
-  `metadata` gains `final_url`.
 - `RepoIngestor` skips files whose resolved path leaves the repository root (symlinks) and
   takes `strip_patterns` (applied to prose files).
 - One extension → language map (`chunktuner.ingestion.content_type.CODE_EXTENSIONS`,
   `language_for_path()`) is used by `FileIngestor`, `RepoIngestor` and
-  `detect_content_type`. `.tsx` files now get `language="tsx"` (was `typescript`) so they are
-  parsed with the TSX grammar.
-- `code_ast` no longer treats a code document with no language (or an unknown one) as Python;
-  it falls back to `code_window`. Set `Document.language` (e.g. `"python"`) for documents
-  built by hand.
-
-- `embedding_from_workspace`, the CLI and the MCP / HTTP tools now run `local:<hf-model-id>`
-  embedding models with sentence-transformers instead of passing the string to LiteLLM.
-  `.autochunk.yaml` `embedding_model` is validated (`local` without an id exits 2), and
-  `chunk-tune init` writes `embedding_mode: independent`.
-
-- `AutoTuner.recommend()` without an explicit strategy list no longer runs `agentic`
-  (it calls an LLM); like `late_chunking`, it runs only when named. The CLI and MCP defaults
-  are unchanged.
-- `estimate` skips documents the selected strategies cannot chunk, with the same warning as
-  `evaluate`, and exits 1 if none remain (it used to count them, or print a zero estimate).
+  `detect_content_type`.
 - `AutoTuner.recommend()` without an explicit strategy list now also tries `paragraph_group`
   on text, Markdown and HTML, so its recommendation can change. The CLI and MCP defaults
   (`fixed_tokens`, `recursive_character`) are unchanged.
-- `.autochunk.yaml` keys `use_case`, `max_docs`, `max_tokens_per_run`, `strip_patterns`,
-  `tokenizer_encoding` and `log_level` are now applied (they were stored but ignored). A CLI
-  flag still wins; a key missing from the file leaves the command default. Because
-  `chunk-tune init` writes `max_docs: 100` and `max_tokens_per_run: 250000`, workspaces
-  created by `init` now evaluate up to 100 documents (was 20, or 15 for `compare`) and stop
-  when the estimated tokens exceed 250k unless `--yes` is given.
 - `code_ast` now honours `merge_small` (set in its default grid): Python files are covered
   completely, including imports and module-level code, and small consecutive units are
   merged up to `max_tokens`. Tuner results for Python code change accordingly; configs
@@ -176,22 +192,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without `--model`).
 - An invalid `.autochunk.yaml` value now exits 2 with `Error: invalid <path>: <key>: <problem>`
   instead of a traceback.
-- The `ragas` extra is now `ragas>=0.4.4,<0.5` and `datasets>=4.0.0`. Generation metrics
-  use the RAGAS 0.4 metrics collections, judged by the configured LiteLLM model instead of
-  a default OpenAI model. RAGAS still installs `openai`, `langchain`, `langchain-openai`,
-  `instructor` and `scikit-network`; chunktuner does not use them for judging.
-- The `rag_qa` default weights no longer include `faithfulness` (was 0.10): generation
-  metrics are report-only. Default scores are unchanged (it was always `None`, scored as 0);
-  library users who enabled generation metrics will see `rag_qa` scores change. Custom
-  weights can still use `faithfulness` and `answer_relevancy`.
+- An unknown `--use-case` (flag or yaml `use_case`) now exits 2 with the valid choices instead
+  of silently scoring with `rag_qa`. The MCP tools `evaluate_chunking` / `recommend_config`
+  (`isError`) and the HTTP routes (400) reject it too; their input schemas are unchanged.
 - `Evaluator(enable_generation_metrics=True)` is an explicit opt-in and no longer checks for
-  provider API key environment variables (`RagasBridge.is_configured()` is removed). The
-  `llm_client` parameter is unused (kept for compatibility).
-- `RagasBridge` is now `RagasBridge(model, *, api_base=None, api_key=None, embedding_fn=None)`
-  and `compute(questions, contexts, answers, query_ids=None)` (no ground truths): generation
-  metrics no longer use the answer-span text as a reference.
+  provider API key environment variables.
 - Generation metrics are skipped with a warning for the placeholder dataset (no prompt, no
   LLM calls; MCP: in `warnings`).
+- Release workflow: `publish.yml` checks that the tag matches the `pyproject.toml` version,
+  runs the test suite and smoke-tests the built wheel before publishing; the GitHub Release is
+  created only after the PyPI publish succeeds. The sdist ships an explicit file list.
+- `examples/financial_analysis` resolves again (Python >= 3.11, `chunktuner[ragas]`,
+  `datasets>=4` allowed).
+
+### Deprecated
+
+- `Evaluator(llm_client=...)`: the parameter is accepted and stored but not used for anything
+  (kept for compatibility).
+
+### Removed
+
+- `RagasBridge.is_configured()` (generation metrics no longer check for provider API key
+  environment variables).
 
 ### Fixed
 
@@ -213,6 +235,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `evaluate` and `recommend` crashed on unknown strategy names; they now exit with an error
   message. `compare` on a folder with no supported documents now says so.
 - `cache stats` under-reported the cache size (vectors are stored as float64).
+- `chunk-tune cache stats` / `cache clear` crashed with a traceback (exit 1) on an invalid
+  `.autochunk.yaml`; like the other commands, they now exit 2 with the error message.
 - `agentic` ignored the configured LLM: it always called `gpt-4o-mini` with no
   `api_base` / `api_key`, whatever `--llm-model`, `--api-base`, `--api-key`, yaml
   `llm_model` or `CHUNKTUNER_LLM_MODEL` said. It now uses them on `evaluate`, `compare`,

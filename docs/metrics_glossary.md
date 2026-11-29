@@ -19,7 +19,7 @@ For how scores are combined per use case, see [Metrics reference](metrics.md). F
 - **Definition:** Share of retrieved tokens (union of top chunks) that overlap gold answer tokens.
 - **Range:** 0–1
 - **Direction:** Higher is better
-- **Use cases:** Informative for `rag_qa`; often paired with recall.
+- **Use cases:** Informative alongside recall; no default score profile weights it (use `custom_weights` on `ScoreCalculator` to include it).
 
 ### `token_iou`
 
@@ -27,7 +27,7 @@ For how scores are combined per use case, see [Metrics reference](metrics.md). F
 - **Range:** 0–1
 - **Direction:** Higher is better
 - **Intuition:** Penalizes both missing answer text and noisy extra text.
-- **Use cases:** `rag_qa` profile weights IoU alongside recall.
+- **Use cases:** `rag_qa` and `summarization` profiles weight IoU alongside recall.
 
 ### `recall_at_k` (keys 1, 3, 5)
 
@@ -50,7 +50,7 @@ For how scores are combined per use case, see [Metrics reference](metrics.md). F
 - **Range:** 0–1 per k
 - **Direction:** Higher is better
 - **Intuition:** Penalizes relevant chunks that appear late in the ranked list.
-- **Use cases:** Ranking quality for retrieval-heavy profiles.
+- **Use cases:** Ranking quality to compare across strategies; no default score profile weights nDCG.
 
 ### `corpus_recall_at_k` / `corpus_mrr` / `corpus_ndcg_at_k` (keys 1, 3, 5)
 

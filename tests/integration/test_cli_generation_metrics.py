@@ -388,3 +388,25 @@ def test_estimate_default_has_no_generation_lines(tmp_path: Path, corpus: Path) 
             "estimate", str(corpus), "--config", str(_cfg(tmp_path)), "--output-format", "json"
         ).stdout
     )
+
+
+def test_estimate_no_generation_metrics_overrides_yaml(tmp_path: Path, corpus: Path) -> None:
+    cfg = str(_cfg(tmp_path, llm_model="gpt-4o-mini", generation_metrics=True))
+    res = _run("estimate", str(corpus), "--config", cfg, "--no-generation-metrics")
+    assert res.exit_code == 0, res.output
+    assert "Generation metrics" not in _plain(res.stdout)
+    as_json = _run(
+        "estimate",
+        str(corpus),
+        "--config",
+        cfg,
+        "--no-generation-metrics",
+        "--output-format",
+        "json",
+    )
+    assert as_json.exit_code == 0, as_json.output
+    assert "generation_" not in as_json.stdout
+    # Same yaml without the flag: the yaml key turns the estimate on.
+    on = _run("estimate", str(corpus), "--config", cfg)
+    assert on.exit_code == 0, on.output
+    assert "Generation metrics tokens (est., gpt-4o-mini):" in _plain(on.stdout)

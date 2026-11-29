@@ -24,10 +24,14 @@ nav["CLI reference"] = "cli_reference.md"
 nav["Python API"] = "python_api.md"
 nav["Contributing"] = "contributing.md"
 
-# (module_dotted_path, source_file_for_edit_link)
+# (module_dotted_path, source_file_for_edit_link); "" is the top-level ``chunktuner`` package
 PUBLIC_MODULES = [
+    ("", "src/chunktuner/__init__.py"),
     ("models", "src/chunktuner/models.py"),
+    ("config", "src/chunktuner/config.py"),
     ("chunking", "src/chunktuner/chunking/__init__.py"),
+    ("chunking.bootstrap", "src/chunktuner/chunking/bootstrap.py"),
+    ("chunking.registry", "src/chunktuner/chunking/registry.py"),
     ("chunking.fixed_tokens", "src/chunktuner/chunking/fixed_tokens.py"),
     ("chunking.recursive_character", "src/chunktuner/chunking/recursive_character.py"),
     ("chunking.paragraph_group", "src/chunktuner/chunking/paragraph_group.py"),
@@ -48,9 +52,14 @@ PUBLIC_MODULES = [
     ("eval.lexical", "src/chunktuner/eval/lexical.py"),
     ("eval.rerankers", "src/chunktuner/eval/rerankers.py"),
     ("eval.contextual_embeddings", "src/chunktuner/eval/contextual_embeddings.py"),
+    ("eval.trivial_dataset", "src/chunktuner/eval/trivial_dataset.py"),
+    ("eval.effective_k", "src/chunktuner/eval/effective_k.py"),
     ("ingestion.file_ingestor", "src/chunktuner/ingestion/file_ingestor.py"),
     ("ingestion.url_ingestor", "src/chunktuner/ingestion/url_ingestor.py"),
+    ("ingestion.url_guard", "src/chunktuner/ingestion/url_guard.py"),
     ("ingestion.repo_ingestor", "src/chunktuner/ingestion/repo_ingestor.py"),
+    ("ingestion.content_type", "src/chunktuner/ingestion/content_type.py"),
+    ("ingestion.preprocessor", "src/chunktuner/ingestion/preprocessor.py"),
     ("tuner.auto_tuner", "src/chunktuner/tuner/auto_tuner.py"),
     ("cache.embedding_cache", "src/chunktuner/cache/embedding_cache.py"),
     ("cache.chunk_cache", "src/chunktuner/cache/chunk_cache.py"),
@@ -65,18 +74,19 @@ with mkdocs_gen_files.open(overview_path, "w") as f:
         "For usage patterns, see [Python API](../python_api.md).\n\n"
     )
     for module_path, _src in PUBLIC_MODULES:
-        rel = f"{module_path.replace('.', '/')}.md"
-        f.write(f"- [`chunktuner.{module_path}`]({rel})\n")
+        rel = f"{module_path.replace('.', '/') or 'chunktuner'}.md"
+        ident = f"chunktuner.{module_path}" if module_path else "chunktuner"
+        f.write(f"- [`{ident}`]({rel})\n")
 mkdocs_gen_files.set_edit_path(overview_path, "scripts/gen_api_pages.py")
 nav["API reference", "Overview"] = "api/index.md"
 
 for module_path, src_path in PUBLIC_MODULES:
-    doc_path = Path("api") / f"{module_path.replace('.', '/')}.md"
-    parts = ("API reference", *module_path.split("."))
+    doc_path = Path("api") / f"{module_path.replace('.', '/') or 'chunktuner'}.md"
+    parts = ("API reference", *(module_path.split(".") if module_path else ["chunktuner"]))
     nav[parts] = str(doc_path)
     with mkdocs_gen_files.open(doc_path, "w") as f:
-        ident = f"chunktuner.{module_path}"
-        f.write(f"# `{module_path}`\n\n::: {ident}\n")
+        ident = f"chunktuner.{module_path}" if module_path else "chunktuner"
+        f.write(f"# `{module_path or 'chunktuner'}`\n\n::: {ident}\n")
     mkdocs_gen_files.set_edit_path(doc_path, src_path)
 
 with mkdocs_gen_files.open(NAV_FILE, "w") as nav_file:

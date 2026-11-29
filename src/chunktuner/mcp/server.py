@@ -53,15 +53,43 @@ def _mcp_available() -> bool:
         return False
 
 
+USAGE = """\
+chunktuner MCP server: benchmarks RAG chunking strategies and recommends a config.
+
+Usage: chunktuner [-h | --help]
+       chunk-tune-mcp [-h | --help]
+
+Speaks MCP (JSON-RPC) over stdio; start it from an MCP client, not by hand.
+The `chunk-tune` command is the CLI.
+
+Environment variables:
+  CHUNK_TUNER_BASE_DIR          corpus root (default: the server's working directory);
+                                every local path a tool receives must be under it
+  CHUNK_TUNER_ALLOW_URLS        set to 1 to let tools fetch public http(s) URLs
+  CHUNKTUNER_LLM_MODEL          LiteLLM model for datasets, generation metrics, agentic
+  CHUNKTUNER_API_BASE           optional OpenAI-compatible endpoint for LiteLLM
+  CHUNKTUNER_API_KEY            optional API key for CHUNKTUNER_API_BASE
+  CHUNKTUNER_MAX_PREVIEW_CHARS  max inline `text` length for preview_chunks (default 500000)
+
+Embeddings and generated datasets are cached in ~/.cache/chunktuner.
+
+Docs: https://shantanu-deshmukh.github.io/chunktuner/mcp_setup/
+"""
+
+
 def run() -> None:
     """Run the MCP server on stdio. Never write to stdout (JSON-RPC channel).
 
     Entry point of both ``chunk-tune-mcp`` and ``chunktuner``. Exits 1 with an install hint on
-    stderr when mcp 2.x is not installed (mcp 1.x has no ``mcp.server.mcpserver``).
+    stderr when mcp 2.x is not installed (mcp 1.x has no ``mcp.server.mcpserver``). With
+    ``-h``/``--help`` it prints usage to stdout and exits 0 instead of starting the server.
     """
     if not _mcp_available():
         print(MCP_MISSING, file=sys.stderr)
         raise SystemExit(1)
+    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+        print(USAGE, end="")
+        raise SystemExit(0)
     logging.basicConfig(
         level=logging.INFO,
         stream=sys.stderr,

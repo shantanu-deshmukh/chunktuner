@@ -82,6 +82,22 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/chunktuner"]
 
+# Explicit list: hatch honours .gitignore but not other git excludes, so only ship tracked paths.
+[tool.hatch.build.targets.sdist]
+include = [
+  "src",
+  "tests",
+  "docs/*.md",
+  "docs/assets",
+  "docs/integrations",
+  "docs/js",
+  "docs/stylesheets",
+  "README.md",
+  "LICENSE",
+  "CHANGELOG.md",
+  "pyproject.toml",
+]
+
 [tool.ruff]
 src = ["src", "tests", "examples"]
 line-length = 100

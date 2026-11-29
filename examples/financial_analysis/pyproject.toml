@@ -1,17 +1,17 @@
 [project]
 name = "financial-analysis-example"
 version = "0.1.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "chunktuner>=0.1.1",
-    "datasets>=2.16.0,<4",
+    "chunktuner>=0.2.1",
+    "datasets>=2.16.0",
     "python-dotenv>=1.0.0",
     "rich>=13",
 ]
 
 [project.optional-dependencies]
-semantic = ["semchunk"]
-ragas = ["ragas>=0.1.0,<1"]
+semantic = ["chunktuner[semantic]"]
+ragas = ["chunktuner[ragas]"]
 
 [tool.uv.sources]
 chunktuner = { path = "../..", editable = true }

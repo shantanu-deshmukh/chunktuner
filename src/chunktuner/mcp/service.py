@@ -37,6 +37,7 @@ from chunktuner.ingestion.file_ingestor import FileIngestor
 from chunktuner.ingestion.repo_ingestor import RepoIngestor
 from chunktuner.ingestion.url_ingestor import URLIngestor, is_url
 from chunktuner.models import (
+    USE_CASES,
     ChunkConfig,
     Document,
     EmbeddingFunction,
@@ -165,6 +166,11 @@ def list_strategies_impl(content_type: str | None = None) -> list[dict]:
 def mcp_cache_dir() -> Path:
     """Embedding + generated-dataset cache dir (workspace default, as ``chunk-tune cache``)."""
     return workspace_cache_dir(_ws_defaults)
+
+
+def _check_use_case(use_case: str) -> None:
+    if use_case not in USE_CASES:
+        raise ValueError(f"Unknown use_case {use_case!r}. Valid choices: {list(USE_CASES)}")
 
 
 def _check_retrieval_scope(retrieval_scope: str) -> None:
@@ -450,6 +456,7 @@ def evaluate_chunking_impl(
     ``progress(done, total, message)`` is called after each evaluated config (not in dry runs).
     """
     src = _resolve_source(path, repo)
+    _check_use_case(use_case)
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
     _check_retrieval_scope(retrieval_scope)
     _check_retrieval_mode(retrieval_mode)
@@ -562,6 +569,7 @@ def recommend_config_impl(
     ``progress(done, total, message)`` is passed to `AutoTuner.recommend` (once per config).
     """
     src = _resolve_source(path, repo)
+    _check_use_case(use_case)
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
     _check_retrieval_scope(retrieval_scope)
     _check_retrieval_mode(retrieval_mode)

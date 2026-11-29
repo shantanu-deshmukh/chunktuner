@@ -1,11 +1,13 @@
 """Domain models — single source of truth for library, CLI, and API."""
 
-from typing import Any, Literal, Protocol, Self, runtime_checkable
+from typing import Any, Literal, Protocol, Self, get_args, runtime_checkable
 
 from pydantic import BaseModel, Field, model_validator
 
 ContentType = Literal["text", "markdown", "html", "pdf", "docx", "pptx", "code"]
 UseCase = Literal["rag_qa", "search", "summarization", "code_assist"]
+# Valid ``UseCase`` values, for validating plain-string inputs (CLI flags, MCP, HTTP).
+USE_CASES: tuple[str, ...] = get_args(UseCase)
 # ``trivial``: placeholder dataset from ``trivial_dataset_for_docs`` (no real questions);
 # scores computed on it are smoke-test quality only.
 DatasetSource = Literal["llm_generated", "user_provided", "trivial"]

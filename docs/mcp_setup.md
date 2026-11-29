@@ -28,13 +28,13 @@ pip install 'chunktuner[mcp]'
 }
 ```
 
-- **`CHUNK_TUNER_BASE_DIR`**: every local `path` argument to tools must resolve under this directory (security boundary).
+- **`CHUNK_TUNER_BASE_DIR`**: every local `path` argument to tools must resolve under this directory (security boundary). Relative paths resolve against it. When it is unset, the base is the server's working directory.
 - **`CHUNK_TUNER_ALLOW_URLS`**: set to `1` to let `evaluate_chunking` / `recommend_config` take an http(s) URL as `path` and `preview_chunks` take `url`. Unset (or any other value), URLs are rejected before any network access. Allowed fetches still go through the SSRF guard: every resolved address (IPv4 and IPv6) must be public, the connection is pinned to the checked address, every redirect hop is re-checked (5 max), the body is capped at 10 MB and 30 s, and only HTML, plain text, markdown and PDF (with the `docling` extra) are accepted. Only enable it when the agent may fetch arbitrary public URLs from the server's network.
-- **`CHUNKTUNER_API_BASE`** / **`CHUNKTUNER_API_KEY`**: optional OpenAI-compatible endpoint and key for LiteLLM when tools pass an `embedding_model` (LM Studio, Ollama, etc.). Do not put secrets in MCP tool arguments.
+- **`CHUNKTUNER_API_BASE`** / **`CHUNKTUNER_API_KEY`**: optional OpenAI-compatible endpoint and key for LiteLLM (LM Studio, Ollama, etc.). They apply to every LiteLLM call the server makes: embeddings when tools pass an `embedding_model`, and the `CHUNKTUNER_LLM_MODEL` calls (dataset generation, generation metrics, the `agentic` strategy). Do not put secrets in MCP tool arguments.
 - **`CHUNKTUNER_LLM_MODEL`**: LiteLLM model id passed to the evaluator as `llm_answer_model` for MCP `evaluate_chunking` / `recommend_config` (dataset generation, generation metrics when enabled, etc.) and as the `agentic` strategy's model (also in `preview_chunks`); defaults to `gpt-4o-mini` when unset (see `chunktuner.config.DEFAULT_LLM_MODEL`). It applies regardless of whether an `embedding_model` is passed to the tool.
 - **`CHUNKTUNER_MAX_PREVIEW_CHARS`**: maximum `text` length accepted by `preview_chunks` (default `500000` characters); longer input is rejected with an error suggesting `evaluate_chunking` with a file path.
 - **`CHUNKTUNER_CACHE_DIR`**: used by the library helper `chunktuner.config.default_cache_dir`. MCP tools cache embeddings and generated datasets in the default workspace `cache_dir` (`~/.cache/chunktuner`), which is the same location `chunk-tune cache stats|clear` uses when no workspace config is given.
-- **Entry point**: `chunk-tune-mcp` → `chunktuner.mcp.server:run` (stdio JSON-RPC on stdout; **never** `print()` in MCP code). The console script `chunktuner` is the same server, named after the package so that `uvx --with 'mcp[cli]>=2.3,<3' chunktuner` works (that is how the MCP Registry entry launches it). Without `mcp` 2.x installed, both exit 1 with an install hint on stderr.
+- **Entry point**: `chunk-tune-mcp` → `chunktuner.mcp.server:run` (stdio JSON-RPC on stdout; **never** `print()` in MCP code). The console script `chunktuner` is the same server, named after the package so that `uvx --with 'mcp[cli]>=2.3,<3' chunktuner` works (that is how the MCP Registry entry launches it). `chunk-tune-mcp --help` (or `chunktuner --help`) prints usage and the environment variables and exits 0; without `--help` the command starts the stdio server. Without `mcp` 2.x installed, both exit 1 with an install hint on stderr.
 
 ## MCP Registry and `.mcpb` bundle
 
@@ -71,6 +71,8 @@ uv run uvicorn chunktuner.api.app:create_app --factory --host 127.0.0.1 --port 8
 
 Use this when you want REST clients; MCP hosts talk to `chunk-tune-mcp` only.
 
+Routes mirror the MCP tools: `GET /health`, `GET /list_strategies`, `POST /preview_chunks`, `POST /evaluate_chunking` and `POST /recommend_config` (JSON bodies with the same fields as the tools). The same `CHUNK_TUNER_BASE_DIR` and `CHUNK_TUNER_ALLOW_URLS` rules apply. Set `CHUNK_TUNER_API_TOKEN` to require `Authorization: Bearer <token>` on every route except `GET /health`; unset, the API has no authentication, so keep it on `127.0.0.1`.
+
 ## Tools
 
 | Tool | Purpose |
@@ -84,6 +86,11 @@ Use this when you want REST clients; MCP hosts talk to `chunk-tune-mcp` only.
 
 | Field | Default | Description |
 |-------|---------|-------------|
+| `use_case` | `rag_qa` | Scoring profile: `rag_qa`, `search`, `summarization` or `code_assist` |
+| `strategies` | `fixed_tokens`, `recursive_character` | Strategy names to run (see `list_strategies`). Unknown names are rejected with an error |
+| `max_docs` | `20` | Maximum number of documents ingested from `path` |
+| `dry_run` | `false` | `evaluate_chunking` only: return the cost estimate (`total_tokens`, `embedding_cost_usd`, `llm_cost_usd`, `estimated_wall_time_min`) without embedding or LLM calls |
+| `embedding_model` | none | LiteLLM embedding model id, or `local:<hf-model-id>` for local sentence-transformers (needs the `late` extra). None uses dummy embeddings (no cost) |
 | `repo` | `false` | Treat `path` (a directory under `CHUNK_TUNER_BASE_DIR`) as a code repository: walk it with `RepoIngestor`, which skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL |
 | `content_type` | none | `evaluate_chunking` keeps only documents of this type and the strategies that support it. `recommend_config` uses it to select strategies |
 | `top_k` | `5` | No effect on metrics. Retrieval depth is the effective k = 2000-token context budget / avg chunk tokens |

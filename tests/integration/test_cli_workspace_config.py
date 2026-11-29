@@ -5,6 +5,7 @@ Dummy embeddings only; no API calls.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,14 @@ try:
 except TypeError:
     # Click >= 8.2 removed `mix_stderr`; stdout and stderr are always separate.
     runner = CliRunner()
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    """Strip ANSI colours; Rich colours Typer's error box when it detects CI."""
+    return _ANSI.sub("", text)
 
 
 def _write_docs(corpus: Path, n: int) -> None:
@@ -473,3 +482,76 @@ def test_recommend_passes_tokenizer_encoding_to_tuner(
     res = _run("recommend", str(corpus), "--config", str(cfg), "--strategies", "fixed_tokens")
     assert res.exit_code == 0, res.output
     assert seen == ["o200k_base"]
+
+
+# ---------------------------------------------------------------------------
+# use_case validation
+# ---------------------------------------------------------------------------
+
+_USE_CASE_MSG = (
+    "Unknown use case 'bogus'. Valid choices: ['rag_qa', 'search', 'summarization', 'code_assist']"
+)
+
+
+@pytest.mark.parametrize("cmd", ["evaluate", "compare", "recommend", "estimate"])
+def test_unknown_use_case_flag_exits_2(tmp_path: Path, spy: list[dict], cmd: str) -> None:
+    corpus = tmp_path / "c"
+    _write_docs(corpus, 1)
+    cfg = _cfg(tmp_path, cache_dir=str(tmp_path / "cache"))
+    args = [cmd, str(corpus), "--config", str(cfg), "--use-case", "bogus"]
+    if cmd == "compare":
+        args += ["--strategies", "fixed_tokens"]
+    res = _run(*args)
+    assert res.exit_code == 2, res.output
+    err = " ".join(_plain(res.stderr).replace("│", " ").split())
+    assert "'--use-case'" in err
+    assert _USE_CASE_MSG in err
+    assert "Traceback" not in res.output + res.stderr
+    assert spy == []
+
+
+@pytest.mark.parametrize("cmd", ["evaluate", "compare", "recommend", "estimate"])
+def test_valid_use_case_flag_accepted(tmp_path: Path, cmd: str) -> None:
+    corpus = tmp_path / "c"
+    _write_docs(corpus, 1)
+    cfg = _cfg(tmp_path, cache_dir=str(tmp_path / "cache"))
+    args = [cmd, str(corpus), "--config", str(cfg), "--use-case", "code_assist"]
+    if cmd == "compare":
+        args += ["--strategies", "fixed_tokens"]
+    res = _run(*args)
+    assert res.exit_code == 0, res.output
+
+
+@pytest.mark.parametrize("cmd", ["evaluate", "recommend", "estimate"])
+def test_unknown_use_case_in_yaml_exits_2(tmp_path: Path, cmd: str) -> None:
+    corpus = tmp_path / "c"
+    _write_docs(corpus, 1)
+    cfg = _cfg(tmp_path, use_case="bogus")
+    res = _run(cmd, str(corpus), "--config", str(cfg))
+    assert res.exit_code == 2, res.output
+    err = _plain(res.stderr)
+    assert err.startswith(f"Error: invalid {cfg}: use_case:")
+    assert "Traceback" not in res.output + res.stderr
+
+
+# ---------------------------------------------------------------------------
+# cache stats / clear with an invalid yaml
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sub", ["stats", "clear"])
+def test_cache_invalid_yaml_exits_2(tmp_path: Path, sub: str) -> None:
+    cfg = _cfg(tmp_path, max_docs="notanint", cache_dir=str(tmp_path / "cache"))
+    res = runner.invoke(app, ["cache", sub, "--config", str(cfg)])
+    assert res.exit_code == 2, res.output
+    err = _plain(res.stderr)
+    assert err.startswith(f"Error: invalid {cfg}: max_docs:")
+    assert "Traceback" not in res.output + res.stderr
+    assert res.exception is None or isinstance(res.exception, SystemExit)
+
+
+@pytest.mark.parametrize("sub", ["stats", "clear"])
+def test_cache_valid_yaml_still_works(tmp_path: Path, sub: str) -> None:
+    cfg = _cfg(tmp_path, cache_dir=str(tmp_path / "cache"))
+    res = runner.invoke(app, ["cache", sub, "--config", str(cfg)])
+    assert res.exit_code == 0, res.output

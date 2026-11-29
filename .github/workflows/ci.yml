@@ -30,6 +30,12 @@ jobs:
           uv sync --python ${{ matrix.python-version }} --dev
           --extra semantic --extra code --extra ragas --extra mcp --extra bm25
 
+      # The example's lock records the editable chunktuner version and its dependencies,
+      # so it goes stale on a version bump or a dependency change at the root.
+      - name: Check example lockfile is up to date
+        if: matrix.python-version == '3.12'
+        run: uv lock --check --directory examples/financial_analysis
+
       - name: Lint
         run: |
           uv run ruff check src/ tests/

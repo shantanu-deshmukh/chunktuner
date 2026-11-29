@@ -583,6 +583,11 @@ def test_mcp_structured_content(mode: str) -> None:
     asyncio.run(body())
 
 
+_USE_CASE_ERROR = (
+    "Unknown use_case 'bogus'. Valid choices: ['rag_qa', 'search', 'summarization', 'code_assist']"
+)
+
+
 def test_mcp_dict_tool_structured_content_and_error_text(
     mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -626,6 +631,10 @@ def test_mcp_dict_tool_structured_content_and_error_text(
                     "evaluate_chunking",
                     {"path": str(corpus), "dataset_path": "x.json", "generate_dataset": True},
                     "mutually exclusive",
+                ),
+                *(
+                    (tool, {"path": str(corpus), "use_case": "bogus"}, _USE_CASE_ERROR)
+                    for tool in ("evaluate_chunking", "recommend_config")
                 ),
             ]
             for tool, args, needle in cases:

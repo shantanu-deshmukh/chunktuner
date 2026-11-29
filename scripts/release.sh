@@ -4,12 +4,18 @@
 #
 # What this does:
 #   1. Validates the version and checks for conflicts
-#   2. Updates pyproject.toml version and refreshes uv.lock; syncs the MCP Registry
-#      server.json and the .mcpb bundle metadata (scripts/sync_mcp_versions.py)
-#   3. Promotes [Unreleased] → [version] in CHANGELOG.md
+#   2. Updates pyproject.toml version and refreshes uv.lock and the example's
+#      examples/financial_analysis/uv.lock; syncs the MCP Registry server.json and the
+#      .mcpb bundle metadata (scripts/sync_mcp_versions.py)
+#   3. Promotes [Unreleased] → [version] in CHANGELOG.md and writes that section, verbatim,
+#      to a temp notes file (scripts/release_notes.py)
 #   4. Commits, creates annotated tag, pushes both
-#      → pushing the tag triggers .github/workflows/publish.yml (PyPI)
-#   5. Creates a GitHub Release with the changelog notes
+#      → pushing the tag triggers .github/workflows/publish.yml (verify, then PyPI)
+#   5. Waits for the publish.yml run on the tag; if it fails, exits 1 without a release
+#   6. On success, creates the GitHub Release from the notes file and prints the manual
+#      post-PyPI steps (smoke test, MCP Registry, .mcpb bundle)
+#
+# Dry-run the notes: python3 scripts/release_notes.py Unreleased
 
 set -euo pipefail
 
@@ -92,6 +98,11 @@ rm -f "$PYPROJECT.bak"
 uv lock
 echo "  uv.lock: chunktuner → $VERSION"
 
+# The example's lock records the editable chunktuner version; CI runs `uv lock --check` on it.
+EXAMPLE_LOCK="$REPO_ROOT/examples/financial_analysis/uv.lock"
+uv lock --directory "$REPO_ROOT/examples/financial_analysis"
+echo "  examples/financial_analysis/uv.lock: chunktuner → $VERSION"
+
 python3 "$REPO_ROOT/scripts/sync_mcp_versions.py" "$VERSION"
 echo "  server.json + packaging/mcpb: → $VERSION"
 
@@ -99,28 +110,29 @@ echo "  server.json + packaging/mcpb: → $VERSION"
 
 CHANGELOG="$REPO_ROOT/CHANGELOG.md"
 TODAY="$(date +%Y-%m-%d)"
+NOTES_FILE="$(mktemp "${TMPDIR:-/tmp}/chunktuner-release-notes.XXXXXX")"
+trap 'rm -f "$NOTES_FILE"' EXIT
 
 if ! grep -q '## \[Unreleased\]' "$CHANGELOG"; then
   echo "Warning: no [Unreleased] section found in CHANGELOG.md — skipping promotion"
-  RELEASE_NOTES="No changelog entry for this release."
+  echo "No changelog entry for this release." > "$NOTES_FILE"
 else
   # Replace the first occurrence of "## [Unreleased]" with both the new version
   # header and a fresh empty [Unreleased] section above it.
-  REPLACEMENT="## [Unreleased]\n\n## [$VERSION] - $TODAY"
   # Use perl for reliable multi-line-safe substitution on macOS and Linux
   perl -i -0pe "s/## \[Unreleased\]/## [Unreleased]\n\n## [$VERSION] - $TODAY/" "$CHANGELOG"
   echo "  CHANGELOG.md: promoted [Unreleased] → [$VERSION] - $TODAY"
 
-  # Extract the notes for this version (lines between the new header and the next ## header)
-  RELEASE_NOTES="$(awk "/^## \[$VERSION\]/{found=1; next} found && /^## /{exit} found{print}" "$CHANGELOG" | sed '/^[[:space:]]*$/d' | head -100)"
-  if [[ -z "$RELEASE_NOTES" ]]; then
-    RELEASE_NOTES="See [CHANGELOG.md](CHANGELOG.md) for details."
+  # The whole section, verbatim (only leading/trailing blank lines trimmed).
+  if ! python3 "$REPO_ROOT/scripts/release_notes.py" "$VERSION" "$CHANGELOG" > "$NOTES_FILE"; then
+    echo "See [CHANGELOG.md](CHANGELOG.md) for details." > "$NOTES_FILE"
   fi
+  echo "  release notes: $(wc -l < "$NOTES_FILE" | tr -d ' ') lines"
 fi
 
 # ── 4. Commit, tag, push ───────────────────────────────────────────────────────
 
-git add "$PYPROJECT" "$CHANGELOG" "$REPO_ROOT/uv.lock" "$REPO_ROOT/server.json" \
+git add "$PYPROJECT" "$CHANGELOG" "$REPO_ROOT/uv.lock" "$EXAMPLE_LOCK" "$REPO_ROOT/server.json" \
   "$REPO_ROOT/packaging/mcpb/manifest.json" "$REPO_ROOT/packaging/mcpb/pyproject.toml"
 git commit -m "chore: bump version to $VERSION"
 echo "  committed version bump"
@@ -132,16 +144,57 @@ git push origin main
 git push origin "$TAG"
 echo "  pushed main + $TAG  →  publish.yml will build & publish to PyPI"
 
-# ── 5. GitHub Release ─────────────────────────────────────────────────────────
+# ── 5. Wait for publish.yml (verify → PyPI) ─────────────────────────────────
+
+echo "  waiting for the publish.yml run on $TAG …"
+RUN_ID=""
+for _ in $(seq 1 24); do  # 24 × 5 s ≈ 2 min
+  RUN_ID="$(gh run list --workflow publish.yml --branch "$TAG" \
+    --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+  if [[ -n "$RUN_ID" && "$RUN_ID" != "null" ]]; then
+    break
+  fi
+  RUN_ID=""
+  sleep 5
+done
+
+if [[ -z "$RUN_ID" ]]; then
+  echo "Error: no publish.yml run appeared for $TAG within ~2 min."
+  echo "  Check: gh run list --workflow publish.yml --branch $TAG"
+  echo "  Then, once it has passed, create the release by hand:"
+  echo "    python3 scripts/release_notes.py $VERSION > notes.md"
+  echo "    gh release create $TAG --title \"Release $TAG\" --notes-file notes.md"
+  exit 1
+fi
+
+if ! gh run watch "$RUN_ID" --exit-status; then
+  echo ""
+  echo "Error: publish.yml run $RUN_ID failed — no GitHub Release was created."
+  echo "  Inspect:  gh run view $RUN_ID --log-failed"
+  echo "  Retry:    gh run rerun $RUN_ID --failed   (after a fix: delete and re-push the tag)"
+  echo "  Then create the release by hand:"
+  echo "    python3 scripts/release_notes.py $VERSION > notes.md"
+  echo "    gh release create $TAG --title \"Release $TAG\" --notes-file notes.md"
+  exit 1
+fi
+echo "  publish.yml run $RUN_ID passed — $TAG is on PyPI"
+
+# ── 6. GitHub Release ─────────────────────────────────────────────────────────
 
 gh release create "$TAG" \
   --title "Release $TAG" \
-  --notes "$RELEASE_NOTES"
+  --notes-file "$NOTES_FILE"
 
 echo ""
 echo "Done! GitHub Release created for $TAG."
-echo "PyPI publish is running in CI — check: https://github.com/shantanu-deshmukh/chunktuner/actions"
 echo ""
-echo "After the PyPI release is live (manual, needs your accounts):"
-echo "  MCP Registry:  mcp-publisher login github && mcp-publisher publish"
-echo "  .mcpb bundle:  ./scripts/build_mcpb.sh && gh release upload $TAG dist/chunktuner-$VERSION.mcpb"
+echo "Post-PyPI steps (manual, in this order; they need your accounts):"
+echo "  1. Smoke-test the published package:"
+echo "       uvx --from chunktuner==$VERSION chunk-tune --help"
+echo "       uvx --with 'mcp[cli]>=2.3,<3' chunktuner@$VERSION --help"
+echo "  2. MCP Registry (after PyPI: it checks the PyPI package and the README mcp-name line):"
+echo "       mcp-publisher login github && mcp-publisher publish"
+echo "  3. Build the .mcpb bundle:"
+echo "       npm i -g @anthropic-ai/mcpb && ./scripts/build_mcpb.sh"
+echo "  4. Attach it to the release:"
+echo "       gh release upload $TAG dist/chunktuner-$VERSION.mcpb"

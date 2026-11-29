@@ -22,7 +22,7 @@ from chunktuner.config import (
     load_workspace_config,
 )
 from chunktuner.ingestion.url_ingestor import URLIngestor, is_url
-from chunktuner.models import Document, EmbeddingMode
+from chunktuner.models import USE_CASES, Document, EmbeddingMode
 
 console = Console()
 
@@ -35,6 +35,16 @@ def validate_output_format(fmt: str) -> None:
             f"Unknown output format {fmt!r}. Valid choices: {sorted(_VALID_FORMATS)}",
             param_hint="'--output-format'",
         )
+
+
+def validate_use_case(use_case: str) -> str:
+    """Return ``use_case`` if it is a known scoring profile, else raise ``BadParameter``."""
+    if use_case not in USE_CASES:
+        raise typer.BadParameter(
+            f"Unknown use case {use_case!r}. Valid choices: {list(USE_CASES)}",
+            param_hint="'--use-case'",
+        )
+    return use_case
 
 
 def load_workspace_path(config: Path | None) -> Path | None:

@@ -30,10 +30,10 @@ Optional fields:
 ```bash
 chunk-tune recommend ./docs \
   --embedding-model gemini/gemini-embedding-001 \
-  --llm-model claude-3-haiku-20240307
+  --llm-model claude-haiku-5-5
 ```
 
-**Google Gemini** — set `GEMINI_API_KEY`, then e.g. `--embedding-model gemini/gemini-embedding-001` and `--llm-model gemini/gemini-2.0-flash`.
+**Google Gemini** — set `GEMINI_API_KEY`, then e.g. `--embedding-model gemini/gemini-embedding-001` and `--llm-model gemini/gemini-3.8-flash`.
 
 **Local sentence-transformers** — install the `late` extra, then e.g. `--embedding-model local:<hf-model-id>`. The model is downloaded from Hugging Face on first use; there is no API cost and no confirmation prompt.
 

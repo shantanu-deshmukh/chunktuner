@@ -40,6 +40,7 @@ from chunktuner.cli.common import (
     retrieval_scope_option,
     select_supported_docs,
     tokenizer_encoding,
+    validate_use_case,
     warn_reranker_overflow,
     ws_setting,
 )
@@ -87,6 +88,7 @@ def register(app: typer.Typer) -> None:
         check_dataset_flags(dataset, generate_dataset)
         ws = load_workspace(config)
         use_case = ws_setting(ws, "use_case", use_case, DEFAULT_USE_CASE)
+        validate_use_case(use_case)
         max_docs = ws_setting(ws, "max_docs", max_docs, 15)
         resolved_api_base, resolved_api_key = resolve_provider_config(ws)
         resolved_api_base = api_base or resolved_api_base

@@ -2,7 +2,7 @@
 
 All commands are provided by the `chunk-tune` Typer app. Global patterns:
 
-- **`path`**: file or directory to ingest (must exist).
+- **`path`**: file or directory to ingest (must exist), or an http(s) URL (see [URL and repository inputs](#url-and-repository-inputs)).
 - **`--config`**: optional path to `.autochunk.yaml` (see [Configuration](configuration.md)).
 - **`--output-format`**: `table` (default), `json`, or `yaml` where supported.
 
@@ -23,7 +23,7 @@ chunk-tune init -m gemini/gemini-embedding-001
 ```
 
 ```text
-Wrote .autochunk.yaml
+Wrote /path/to/cwd/.autochunk.yaml
 ```
 
 Fails with exit code `1` if `.autochunk.yaml` already exists.
@@ -32,10 +32,10 @@ Fails with exit code `1` if `.autochunk.yaml` already exists.
 
 ## URL and repository inputs
 
-Every command below takes an `http://` / `https://` URL in place of a path. The URL is fetched once
+`analyze`, `estimate`, `evaluate`, `recommend`, `compare` and `preview` take an `http://` / `https://` URL in place of a path (`cache` takes no path). The URL is fetched once
 through the SSRF guard: private, loopback, link-local and reserved addresses are refused on every
 redirect hop, the response is capped at 10 MB and 30 seconds, and only HTML, plain text, markdown and
-PDF are accepted. Errors exit with code 1. With `--repo`, a local directory is walked as a code
+PDF are accepted. Errors exit with code 1. With `--repo` (every command above except `preview`), a local directory is walked as a code
 repository instead of a document folder. Remote git URLs are not cloned.
 
 ```bash
@@ -85,13 +85,13 @@ Dry-run **token, cost, and wall-time** estimates using `CostEstimator` — no AP
 | `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
 | `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | `fixed_tokens,recursive_character` | Comma-separated strategy names |
-| `--use-case` | string | `rag_qa` | Scoring profile label (for consistency with other commands) |
+| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Scoring profile (`rag_qa`, `search`, `summarization`, `code_assist`; any other value exits 2). Accepted for consistency with other commands; it does not change the estimate |
 | `--max-docs` | int | `100` (or `max_docs` in YAML) | Cap documents after ingest and unsupported-type filtering |
 | `--config` | path | none | `.autochunk.yaml` |
 | `--output-format` | choice | `table` | `table`, `json`, or `yaml` |
 | `--generate-dataset` | bool | false | Also estimate LLM eval-dataset generation (adds `llm_model` and `llm_dataset_tokens`; `llm_cost_usd` uses that model's pricing) |
 | `--llm-model` | string | none | LLM to estimate for `--generate-dataset` and `--generation-metrics`; default is workspace `llm_model` |
-| `--generation-metrics` | bool | false (or `generation_metrics` in YAML) | Also estimate generation metrics as run by `evaluate` / `compare` / `recommend --generation-metrics`: about 6 LLM calls per eval query per config (1 answer, 2 `faithfulness`, 3 `answer_relevancy`) with a 2000-token context, for the dataset-generation query budget. Adds `generation_model`, `generation_llm_calls`, `generation_tokens` and `generation_cost_usd`, and a note that `answer_relevancy` also embeds a few short texts per query (not counted) |
+| `--generation-metrics` / `--no-generation-metrics` | bool | off (or `generation_metrics` in YAML) | Also estimate generation metrics as run by `evaluate` / `compare` / `recommend --generation-metrics`: about 6 LLM calls per eval query per config (1 answer, 2 `faithfulness`, 3 `answer_relevancy`) with a 2000-token context, for the dataset-generation query budget. Adds `generation_model`, `generation_llm_calls`, `generation_tokens` and `generation_cost_usd`, and a note that `answer_relevancy` also embeds a few short texts per query (not counted) |
 | `--retrieval-mode` | choice | `dense` (or `retrieval_mode` in YAML) | With `bm25`, embedding tokens, cost and wall time are reported as 0 and a note says no embedding calls are made |
 | `--reranker` | string | none (or `reranker` in YAML) | With a LiteLLM rerank model, adds a note estimating rerank requests (about 1 per eval query per config); they are not priced |
 | `--embedding-mode` | choice | `independent` (or `embedding_mode` in YAML) | With `contextualized`, adds a note that each document's chunks are embedded together. Exits 2 with `--retrieval-mode bm25` |
@@ -122,7 +122,7 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 | `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
 | `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | `fixed_tokens,recursive_character` | Comma-separated names |
-| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | `rag_qa`, `search`, `summarization`, `code_assist` |
+| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | `rag_qa`, `search`, `summarization`, `code_assist`; any other value exits 2 |
 | `--max-docs` | int | `20` (or `max_docs` in YAML) | Max documents |
 | `--top-k` | int | `5` | No effect on metrics: retrieval depth is the effective k = 2000-token context budget / avg chunk tokens |
 | `--config` | path | none | Workspace YAML |
@@ -167,7 +167,7 @@ Full **AutoTuner** grid over strategies and default (or filtered) param grids; p
 | `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
 | `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | `fixed_tokens,recursive_character` | Comma-separated names |
-| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Use case for scoring |
+| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Use case for scoring (same values as `evaluate`) |
 | `--max-docs` | int | `20` (or `max_docs` in YAML) | Max documents |
 | `--top-k` | int | `5` | No effect on metrics (see `evaluate`) |
 | `--config` | path | none | Workspace YAML |
@@ -197,7 +197,7 @@ Side-by-side comparison using the **first** default param set per strategy. Rich
 | `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
 | `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | **required** | Comma-separated names |
-| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Use case |
+| `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Use case (same values as `evaluate`) |
 | `--max-docs` | int | `15` (or `max_docs` in YAML) | Max documents |
 | `--top-k` | int | `5` | No effect on metrics (see `evaluate`) |
 | `--config` | path | none | Workspace YAML |
@@ -259,6 +259,8 @@ Database: /Users/you/.cache/chunktuner/chunktuner_cache.sqlite
 Embeddings: ...
 Chunks: ...
 ```
+
+Before any embedding has been cached, it prints `No cache database on disk yet.` and exits 0.
 
 ### `chunk-tune cache clear`
 

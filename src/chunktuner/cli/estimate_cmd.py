@@ -24,6 +24,7 @@ from chunktuner.cli.common import (
     select_supported_docs,
     tokenizer_encoding,
     validate_output_format,
+    validate_use_case,
     ws_setting,
 )
 from chunktuner.config import DEFAULT_EMBEDDING_MODEL
@@ -63,9 +64,9 @@ def register(app: typer.Typer) -> None:
             "--llm-model",
             help="LLM for dataset generation / generation metrics; default: workspace llm_model.",
         ),
-        generation_metrics: bool = typer.Option(
-            False,
-            "--generation-metrics",
+        generation_metrics: bool | None = typer.Option(
+            None,
+            "--generation-metrics/--no-generation-metrics",
             help=(
                 "Estimate RAGAS generation metrics (as run by --generation-metrics on "
                 "evaluate/compare/recommend; default: generation_metrics in .autochunk.yaml) "
@@ -83,10 +84,10 @@ def register(app: typer.Typer) -> None:
         validate_output_format(output_format)
         ws = load_workspace(config)
         max_docs = ws_setting(ws, "max_docs", max_docs, 100)
-        # A plain bool flag: only an explicit --generation-metrics overrides the yaml key.
-        gen_metrics = bool(
-            ws_setting(ws, "generation_metrics", True if generation_metrics else None, False)
-        )
+        if use_case is not None:
+            validate_use_case(use_case)
+        # Flag > yaml key > off. No RAGAS check: the estimate makes no generation calls.
+        gen_metrics = bool(ws_setting(ws, "generation_metrics", generation_metrics, False))
         resolved_llm_model = llm_model or ws.llm_model
         registry = registry_for(ws)
         names = [s.strip() for s in strategies.split(",") if s.strip()]

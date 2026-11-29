@@ -2,7 +2,7 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/chunktuner.svg)](https://pypi.org/project/chunktuner/)
 [![Python versions](https://img.shields.io/pypi/pyversions/chunktuner.svg)](https://pypi.org/project/chunktuner/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shantanu-deshmukh/chunktuner/blob/main/LICENSE)
 [![CI](https://github.com/shantanu-deshmukh/chunktuner/actions/workflows/ci.yml/badge.svg)](https://github.com/shantanu-deshmukh/chunktuner/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://shantanu-deshmukh.github.io/chunktuner/)
 
@@ -112,7 +112,7 @@ print(result.best.config)
 
 ## Example output
 
-The [financial example benchmark](examples/financial_analysis/README.md) prints a ranked table with the winning config and how much it beats the baseline (`chunk-tune recommend` prints the best configuration):
+The [financial example benchmark](https://github.com/shantanu-deshmukh/chunktuner/blob/main/examples/financial_analysis/README.md) prints a ranked table with the winning config and how much it beats the baseline (`chunk-tune recommend` prints the best configuration):
 
 ```
   Rank   Strategy              Params                  Score   Recall   MRR    IOU   AvgTok
@@ -128,7 +128,7 @@ The [financial example benchmark](examples/financial_analysis/README.md) prints 
 
 ## Real-world example
 
-See [examples/financial_analysis](examples/financial_analysis/README.md) for a full benchmark on S&P 500 earnings call transcripts — a corpus where separator choice and chunk size make a measurable difference in retrieval quality.
+See [examples/financial_analysis](https://github.com/shantanu-deshmukh/chunktuner/blob/main/examples/financial_analysis/README.md) for a full benchmark on S&P 500 earnings call transcripts — a corpus where separator choice and chunk size make a measurable difference in retrieval quality.
 
 Run it offline with zero API cost:
 
@@ -150,7 +150,7 @@ uv run python run_benchmark.py --fixture --num-transcripts 2
 | `semantic`            | Token-budget recursive splits (semchunk; no embeddings) |
 | `markdown_semantic`   | Structured Markdown docs              |
 | `pdf_structural`      | PDFs with layout regions and tables   |
-| `structural_semantic` | PDF/DOCX with mixed layout and text   |
+| `structural_semantic` | PDF/DOCX/PPTX with mixed layout and text |
 | `late_chunking`       | Fixed-token fallback (explicit only); for true late chunking use `--embedding-mode contextualized` with a `local:<hf-model-id>` model |
 | `agentic`             | High-value narrative documents (explicit only; LLM cost) |
 | `code_ast`            | Code repos (Python, JS/TS/TSX, Go, Java, Rust, C, C++; others fall back to line windows) |
@@ -160,11 +160,11 @@ uv run python run_benchmark.py --fixture --num-transcripts 2
 
 ## MCP server (Claude Desktop)
 
-A pure-Python stdio server (`chunk-tune-mcp`) built on the MCP Python SDK v2 (`mcp>=2.3,<3`, `MCPServer`). No Node.js build. See [docs/mcp_setup.md](docs/mcp_setup.md).
+A pure-Python stdio server (`chunk-tune-mcp`) built on the MCP Python SDK v2 (`mcp>=2.3,<3`, `MCPServer`). No Node.js build. See [MCP setup](https://shantanu-deshmukh.github.io/chunktuner/mcp_setup/).
 
 <!-- mcp-name: io.github.shantanu-deshmukh/chunktuner -->
 
-Add to your `.mcp.json`:
+Add to your MCP host config (`claude_desktop_config.json` for Claude Desktop, `.mcp.json` for Claude Code):
 
 ```json
 {
@@ -187,7 +187,7 @@ Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `reco
 - Every tool returns structured content (`structuredContent`) with an output schema, alongside the JSON text.
 - Both tools send progress notifications per evaluated config when the client asks for progress.
 
-See [docs/mcp_setup.md](docs/mcp_setup.md). The repository also has MCP Registry metadata (`server.json`) and a uv-type `.mcpb` bundle (`packaging/mcpb/`).
+See [MCP setup](https://shantanu-deshmukh.github.io/chunktuner/mcp_setup/). The repository also has MCP Registry metadata (`server.json`) and a uv-type `.mcpb` bundle (`packaging/mcpb/`).
 
 ---
 
@@ -218,7 +218,7 @@ uvx --from chunktuner chunk-tune …     # ephemeral CLI (no install)
 pip install "chunktuner[docling]"      # PDF/DOCX/PPTX support
 uv add "chunktuner[docling]"           # PDF/DOCX/PPTX support
 uv add "chunktuner[ragas]"             # generation metrics (--generation-metrics)
-uv add "chunktuner[semantic]"          # semantic chunking
+uv add "chunktuner[semantic]"          # semantic and markdown_semantic chunking
 uv add "chunktuner[code]"              # AST code chunking
 uv add "chunktuner[bm25]"              # BM25 / hybrid retrieval
 uv add "chunktuner[late]"              # local embeddings, late chunking, cross-encoder reranker
@@ -229,7 +229,7 @@ uv add "chunktuner[all]"               # everything
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/shantanu-deshmukh/chunktuner/blob/main/CONTRIBUTING.md).
 
 ---
 

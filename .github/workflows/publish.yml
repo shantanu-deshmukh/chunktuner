@@ -6,11 +6,14 @@ on:
       - "v*"
 
 jobs:
-  publish:
+  # Everything that can fail runs here, without the PyPI token: tag/version match,
+  # the full test suite, metadata checks and a smoke test of the built wheel.
+  verify:
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      id-token: write
+      contents: read
+    env:
+      CHUNKTUNER_REQUIRE_EXTRAS: semantic,code,ragas,mcp
 
     steps:
       - uses: actions/checkout@v4
@@ -18,11 +21,70 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v4
 
-      - name: Set up Python
-        run: uv python install 3.11
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Check tag matches pyproject version
+        run: |
+          VERSION=$(uv run --no-project --python 3.12 python -c "
+          import tomllib
+          print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])
+          ")
+          if [[ "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject version v${VERSION}"
+            exit 1
+          fi
+          echo "tag ${GITHUB_REF_NAME} matches pyproject version ${VERSION}"
+
+      - name: Install dependencies
+        run: >-
+          uv sync --python 3.12 --dev
+          --extra semantic --extra code --extra ragas --extra mcp --extra bm25
+
+      - name: Test
+        run: uv run pytest
 
       - name: Build package
         run: uv build
+
+      - name: Check package metadata
+        run: uvx twine check dist/*
+
+      - name: Smoke-test the wheel (base install)
+        run: |
+          uv venv /tmp/smoke-base --python 3.12
+          uv pip install --python /tmp/smoke-base dist/*.whl
+          /tmp/smoke-base/bin/chunk-tune --help
+
+      - name: Smoke-test the wheel (mcp extra)
+        run: |
+          uv venv /tmp/smoke-mcp --python 3.12
+          uv pip install --python /tmp/smoke-mcp "$(ls dist/*.whl)[mcp]"
+          /tmp/smoke-mcp/bin/chunktuner --help
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download dist
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
 
       - name: Publish to PyPI
         run: uv publish

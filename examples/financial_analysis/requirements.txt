@@ -1,9 +1,9 @@
 # Install chunktuner from the repo root before these extras:
 #   uv sync --all-groups
-# Or from PyPI: uv pip install "chunktuner>=0.1.1"
+# Or from PyPI: uv pip install "chunktuner>=0.2.1"
 
 # Required for Hugging Face data loading (--num-transcripts without --fixture):
-datasets>=2.16.0,<4
+datasets>=2.16.0
 
 # Required for live embeddings (--embedding-model):
 # litellm>=1.40,<2

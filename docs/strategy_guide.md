@@ -32,7 +32,7 @@
 - **Performance:** CPU-bound tokenization + semchunk; moderate cost tier.
 - **When NOT to use:** Without the optional dependency; very short docs where recursion is simpler.
 
-## `markdown_semantic` (extra: `semantic`)
+## `markdown_semantic` (extra: `chunktuner[semantic]`)
 
 - **Best for:** Markdown with clear heading hierarchy.
 - **How it works:** Splits on headings into sections, runs `semchunk` per section with local offsets mapped back to the full document.

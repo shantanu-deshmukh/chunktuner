@@ -147,8 +147,11 @@ rec = tuner.recommend(
     max_docs=50,
     parallel=True,
     max_workers=4,
+    progress=lambda done, total, message: print(f"{done}/{total} {message}"),
 )
 ```
+
+`progress(done, total, message)` is an optional callback called once per finished config (baseline included); `message` is the strategy and its params. It never changes the results, and an exception it raises is logged and ignored.
 
 With `strategies=None`, every strategy compatible with the content type runs except the explicit-only `late_chunking` and `agentic`. Pass `encoding_name=` (default `cl100k_base`) to match a non-default `tokenizer_encoding` when `parallel=True`. Parallel workers rebuild the evaluator with its `encoding_name`, `context_budget_tokens`, `batch_size`, `retrieval_mode`, `reranker`, `rerank_candidates` and `embedding_mode`; only the built-in rerankers (`DummyReranker`, `CrossEncoderReranker`, `LiteLLMReranker`) can be sent to them.
 
