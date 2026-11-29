@@ -19,7 +19,8 @@ def register(app: typer.Typer) -> None:
                 "Embedding model id (LiteLLM). "
                 "Examples: text-embedding-3-small (OpenAI), "
                 "gemini/gemini-embedding-001 (Google), "
-                "openai/<id> for local servers. "
+                "openai/<id> for local servers, "
+                "local:<hf-model-id> for a local sentence-transformers model ('late' extra). "
                 "Omit to keep dummy embeddings (no API calls)."
             ),
         ),
@@ -27,7 +28,8 @@ def register(app: typer.Typer) -> None:
         """Create ``.autochunk.yaml`` in the current directory.
 
         Embedding model defaults to null (DummyEmbeddingFunction, no API calls).
-        Set --model to enable real embeddings via LiteLLM for any provider.
+        Set --model to enable real embeddings via LiteLLM for any provider, or
+        ``local:<hf-model-id>`` for a local sentence-transformers model.
         """
         path = Path.cwd() / ".autochunk.yaml"
         if path.exists():

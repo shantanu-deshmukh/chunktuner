@@ -89,10 +89,11 @@ def score_profile_weights(use_case: str) -> dict[str, float]:
     """Default metric weights for each use-case profile.
 
     All keys must correspond to EvalMetrics fields that are already on a
-    0–1 scale (token_recall, mrr, token_iou, recall_at_k, faithfulness,
-    answer_relevancy, duplication_ratio).  Raw token-count fields such as
-    avg_tokens_per_query, avg_chunk_length, and chunk_length_std are
-    available on EvalMetrics for inspection but are not included here.
+    0–1 scale (token_recall, mrr, token_iou, faithfulness, answer_relevancy,
+    duplication_ratio), plus recall_at_1, which ScoreCalculator reads from
+    recall_at_k[1].  Raw token-count fields such as avg_tokens_per_query,
+    avg_chunk_length, and chunk_length_std are available on EvalMetrics for
+    inspection but are not included here.
     """
     profiles: dict[str, dict[str, float]] = {
         "rag_qa": {

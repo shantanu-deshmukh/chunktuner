@@ -16,7 +16,7 @@ from chunktuner import FileIngestor
 
 fi = FileIngestor(root=Path("/safe/corpus"))
 docs = fi.ingest_dir(Path("/safe/corpus/docs"))
-single = fi.ingest_path(Path("/safe/corpus/readme.md"))
+single = fi.ingest_path(Path("/safe/corpus/readme.md"))  # list[Document]
 ```
 
 `ingest_dir` walks with `glob="**/*"` by default and skips unknown extensions. Binary formats (PDF, DOCX, …) require optional dependencies (`chunktuner[docling]`).
@@ -101,7 +101,7 @@ ev = Evaluator(embed, embedding_mode="contextualized")
 
 `embedding_from_spec(model, mode)` builds, for `"independent"`: `DummyEmbeddingFunction` when `model` is unset, `SentenceTransformerEmbeddingFunction` for `"local:<hf-model-id>"` (plain encode, no prompt) and `LiteLLMEmbeddingFunction` otherwise. For `"contextualized"` it builds the classes in `chunktuner.eval.contextual_embeddings`: `DummyContextualizedEmbeddingFunction` when `model` is unset, `LateChunkingEmbeddingFunction` for `"local:<hf-model-id>"` and `LiteLLMContextualizedEmbeddingFunction` otherwise. `local:` models need `chunktuner[late]` and download the model on first use; a bare `"local"` or `"local:"` raises `ValueError`. `embedding_from_workspace(model)` is the independent-mode shortcut.
 
-`LateChunkingEmbeddingFunction` embeds each document's tokens once, in windows of the model's `max_seq_length` that overlap by min(256, window // 4) tokens (later windows drop their first overlap tokens), and mean-pools each chunk's tokens; the leading special token (CLS) goes to the first chunk and the trailing one (SEP) to the last. It needs a fast tokenizer and rejects models that add prompt or chat-template tokens. Long-context mean-pooling models suit it best; short windows (e.g. 256 tokens) give little benefit. `LiteLLMContextualizedEmbeddingFunction` sends each document's chunks as one nested list (`input_type` `document`, queries `query`), packing requests under 1000 inputs, 120K tokens and 16K chunks (Voyage's limits; constructor arguments); a document over `max_tokens_per_doc` (32K) raises `ValueError`. The CLI and MCP embedding cache stores contextualized vectors in the same SQLite cache (`CachedContextualizedEmbeddingFunction` in `chunktuner.cache.wrapped_embeddings`), keyed by model, document hash, all chunk spans of the document and the chunk's span; `chunk-tune cache clear --model` clears them too.
+`LateChunkingEmbeddingFunction` embeds each document's tokens once, in windows of the model's `max_seq_length` minus its special tokens that overlap by min(256, window // 4) tokens (later windows drop their first overlap tokens), and mean-pools each chunk's tokens; the leading special token (CLS) goes to the first chunk and the trailing one (SEP) to the last. It needs a fast tokenizer and rejects models that add prompt or chat-template tokens. Long-context mean-pooling models suit it best; short windows (e.g. 256 tokens) give little benefit. `LiteLLMContextualizedEmbeddingFunction` sends each document's chunks as one nested list (`input_type` `document`, queries `query`), packing requests under 1000 inputs, 120K tokens and 16K chunks (Voyage's limits; constructor arguments); a document over `max_tokens_per_doc` (32K) raises `ValueError`. The CLI and MCP embedding cache stores contextualized vectors in the same SQLite cache (`CachedContextualizedEmbeddingFunction` in `chunktuner.cache.wrapped_embeddings`), keyed by model, document hash, all chunk spans of the document and the chunk's span; `chunk-tune cache clear --model` clears them too.
 
 ### `ScoreCalculator`
 
@@ -134,7 +134,7 @@ rec = tuner.recommend(
 
 With `strategies=None`, every strategy compatible with the content type runs except the explicit-only `late_chunking` and `agentic`. Pass `encoding_name=` (default `cl100k_base`) to match a non-default `tokenizer_encoding` when `parallel=True`. Parallel workers rebuild the evaluator with its `encoding_name`, `context_budget_tokens`, `batch_size`, `retrieval_mode`, `reranker`, `rerank_candidates` and `embedding_mode`; only the built-in rerankers (`DummyReranker`, `CrossEncoderReranker`, `LiteLLMReranker`) can be sent to them.
 
-`parallel=True` uses a process pool; embedding payloads must be picklable (see the `AutoTuner` / parallel evaluation notes in the [API reference](api/tuner/auto_tuner.md)).
+`parallel=True` uses a process pool; embedding payloads must be picklable, and on platforms that spawn workers (macOS, Windows) a script must call `recommend` under `if __name__ == "__main__":` (see the `AutoTuner` / parallel evaluation notes in the [API reference](api/tuner/auto_tuner.md)).
 
 ---
 

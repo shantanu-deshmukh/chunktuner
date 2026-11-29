@@ -10,7 +10,7 @@ uv sync --extra mcp
 pip install 'chunktuner[mcp]'
 ```
 
-## Claude Desktop (`.mcp.json`)
+## Claude Desktop (`claude_desktop_config.json`) / Claude Code (`.mcp.json`)
 
 ```json
 {

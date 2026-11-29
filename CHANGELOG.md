@@ -167,6 +167,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - RAGAS extra failed to import with recent `pyarrow` because of an old `datasets` version.
 - Embedding cache stored vectors as float32, so warm-cache runs could differ slightly from
   uncached runs; vectors are now stored at full precision (old entries still load).
+- The documentation site's navigation left out the FAQ, Troubleshooting, Providers,
+  Metrics glossary, Contributing and Integrations pages. The navigation and API pages are
+  now built only by `scripts/gen_api_pages.py`.
+- `evaluate --embedding-model` and `init --model` help said every model calls LiteLLM;
+  `local:<hf-model-id>` runs locally.
 
 ## [0.1.2] - 2026-05-11
 

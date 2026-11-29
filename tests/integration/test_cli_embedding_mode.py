@@ -5,6 +5,7 @@ Dummy embeddings or a fake sentence-transformers module only; no API calls, no m
 """
 
 import json
+import re
 import sys
 import types
 from pathlib import Path
@@ -28,6 +29,14 @@ except TypeError:
 
 EVAL_CMDS = ["evaluate", "compare", "recommend"]
 ALL_CMDS = [*EVAL_CMDS, "estimate"]
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    """Strip ANSI colours; Rich colours Typer's error box when it detects CI."""
+    return _ANSI.sub("", text)
 
 
 def _write_docs(corpus: Path, n: int, sentences: int = 60) -> None:
@@ -96,7 +105,7 @@ def fake_st(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_embedding_mode_rejects_unknown(tmp_path: Path, corpus: Path, cmd: str) -> None:
     res = _run(cmd, str(corpus), "--config", str(_cfg(tmp_path)), "--embedding-mode", "joint")
     assert res.exit_code == 2
-    assert "--embedding-mode" in res.stderr
+    assert "--embedding-mode" in _plain(res.stderr)
 
 
 @pytest.mark.parametrize("cmd", EVAL_CMDS)

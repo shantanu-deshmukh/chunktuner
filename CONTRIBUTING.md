@@ -38,7 +38,7 @@ uv run ruff format src/ tests/
 
 ## Updating documentation
 
-- Source lives under `docs/`; navigation is `docs/SUMMARY.md` (literate-nav).
+- Source lives under `docs/`; navigation is built by `scripts/gen_api_pages.py` (literate-nav): add a new page as a `nav[...]` entry there, and a new public module to its `PUBLIC_MODULES`.
 - Preview locally: `uv sync --dev --extra docs` then `uv run mkdocs serve`.
 - API reference pages are generated — see `scripts/gen_api_pages.py` and `mkdocs.yml` plugins.
 
@@ -49,6 +49,6 @@ uv run ruff format src/ tests/
 - [ ] New or changed strategy: offset invariant test added
 - [ ] New public API: type hints present
 - [ ] `CHANGELOG.md` updated under `[Unreleased]` when behaviour is user-visible
-- [ ] `docs/` (including `docs/SUMMARY.md` when adding pages) updated if behaviour, configuration, or user-facing docs changed
+- [ ] `docs/` (including a `nav[...]` entry in `scripts/gen_api_pages.py` when adding pages) updated if behaviour, configuration, or user-facing docs changed
 
 See `.github/pull_request_template.md` for the same checklist in the PR UI.

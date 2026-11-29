@@ -22,9 +22,9 @@ Optional: API keys for your embedding provider (e.g. `OPENAI_API_KEY`) when you 
 | Extra | Purpose |
 |-------|---------|
 | `chunktuner[docling]` | PDF, DOCX, PPTX ingestion |
-| `chunktuner[ragas]` | Faithfulness / answer relevancy metrics |
-| `chunktuner[semantic]` | Semantic chunking strategies |
-| `chunktuner[code]` | Tree-sitter code strategies |
+| `chunktuner[ragas]` | Faithfulness / answer relevancy metrics (Python API only) |
+| `chunktuner[semantic]` | `semantic` strategy (semchunk) |
+| `chunktuner[code]` | Tree-sitter `code_ast` strategy |
 | `chunktuner[mcp]` | MCP server (`chunk-tune-mcp`) |
 | `chunktuner[bm25]` | BM25 and hybrid retrieval (`--retrieval-mode bm25` or `hybrid`) |
 | `chunktuner[late]` | Local embeddings and late chunking (`--embedding-model local:<hf-model-id>`, also with `--embedding-mode contextualized`) and the local cross-encoder reranker (`--reranker local`) |
@@ -48,7 +48,7 @@ chunk-tune estimate ./my_docs --use-case rag_qa
 chunk-tune recommend ./my_docs --use-case rag_qa
 ```
 
-`estimate` is dry-run (no paid API calls). `init` creates `.autochunk.yaml` with `embedding_model: null` — so `recommend` / `evaluate` / `compare` all use **dummy embeddings** by default (free, no API key needed). To enable real embeddings, pass `--embedding-model <model-id>` on the CLI or set `embedding_model` in `.autochunk.yaml`. LiteLLM runs only when a model is resolved; you are prompted unless you pass `--yes`. A `local:<hf-model-id>` model runs locally with sentence-transformers instead (needs the `late` extra; no prompt, no API cost). Any LiteLLM-supported provider works: OpenAI, Anthropic, Google Gemini, Cohere, Ollama, LM Studio, and more — see [Provider configuration](providers.md).
+`estimate` is dry-run (no paid API calls). `init` creates `.autochunk.yaml` with `embedding_model: null` — so `recommend` / `evaluate` / `compare` all use **dummy embeddings** by default (free, no API key needed). To enable real embeddings, pass `--embedding-model <model-id>` on the CLI or set `embedding_model` in `.autochunk.yaml`. LiteLLM runs only when a model is resolved; you are prompted unless you pass `--yes`. A `local:<hf-model-id>` model runs locally with sentence-transformers instead (needs the `late` extra; no prompt, no API cost). Any LiteLLM-supported embedding provider works: OpenAI, Google Gemini, Cohere, Ollama, LM Studio, and more (Anthropic has no embeddings endpoint) — see [Provider configuration](providers.md).
 
 ---
 

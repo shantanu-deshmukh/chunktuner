@@ -30,7 +30,7 @@ With `--embedding-mode contextualized`, a `local:<hf-model-id>` model is rejecte
 3. Restart the MCP host after editing its config.
 4. MCP logging is configured on **stderr** in `chunktuner.mcp.server.run` at `INFO` by default — check the host’s server logs, not stdout (stdout is reserved for JSON-RPC).
 
-## Path errors in MCP (`path outside base dir` or similar)
+## Path errors in MCP (`path must be under CHUNK_TUNER_BASE_DIR`)
 
 `require_under_base` rejects paths that do not resolve under `CHUNK_TUNER_BASE_DIR`. Use paths inside that tree, and set the base to a **directory** that is an ancestor of your corpus files.
 

@@ -205,8 +205,8 @@ uv tool install chunktuner             # global CLI
 uvx --from chunktuner chunk-tune …     # ephemeral CLI (no install)
 
 # With optional extras
-pip install "chunktuner[docling]"      # PDF/DOCX support
-uv add "chunktuner[docling]"           # PDF/DOCX support
+pip install "chunktuner[docling]"      # PDF/DOCX/PPTX support
+uv add "chunktuner[docling]"           # PDF/DOCX/PPTX support
 uv add "chunktuner[ragas]"             # generation metrics (Python API only)
 uv add "chunktuner[semantic]"          # semantic chunking
 uv add "chunktuner[code]"              # AST code chunking

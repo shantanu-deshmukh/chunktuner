@@ -11,10 +11,18 @@ nav["Home"] = "index.md"
 nav["Quickstart"] = "quickstart.md"
 nav["Guides", "Strategy guide"] = "strategy_guide.md"
 nav["Guides", "Metrics reference"] = "metrics.md"
+nav["Guides", "Metrics glossary"] = "metrics_glossary.md"
 nav["Guides", "Configuration"] = "configuration.md"
+nav["Guides", "Providers"] = "providers.md"
 nav["Guides", "MCP setup"] = "mcp_setup.md"
+nav["Guides", "Integrations", "LangChain"] = "integrations/langchain.md"
+nav["Guides", "Integrations", "LlamaIndex"] = "integrations/llamaindex.md"
+nav["Guides", "Integrations", "Haystack"] = "integrations/haystack.md"
+nav["FAQ"] = "faq.md"
+nav["Troubleshooting"] = "troubleshooting.md"
 nav["CLI reference"] = "cli_reference.md"
 nav["Python API"] = "python_api.md"
+nav["Contributing"] = "contributing.md"
 
 # (module_dotted_path, source_file_for_edit_link)
 PUBLIC_MODULES = [

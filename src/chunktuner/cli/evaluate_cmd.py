@@ -62,7 +62,10 @@ def register(app: typer.Typer) -> None:
         embedding_model: str | None = typer.Option(
             None,
             "--embedding-model",
-            help="If set, calls LiteLLM (paid). Omit to use dummy embeddings.",
+            help=(
+                "If set, calls LiteLLM (paid); local:<hf-model-id> runs locally with "
+                "sentence-transformers ('late' extra). Omit to use dummy embeddings."
+            ),
         ),
         api_base: str | None = typer.Option(
             None,

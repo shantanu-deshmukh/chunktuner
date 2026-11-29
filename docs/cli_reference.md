@@ -14,7 +14,7 @@ Create `.autochunk.yaml` in the **current working directory**. `embedding_model`
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `-m`, `--model` | string | none | Embedding model id (LiteLLM). Any provider: `text-embedding-3-small` (OpenAI), `gemini/gemini-embedding-001` (Google), `openai/<id>` for local servers. Omit to keep dummy embeddings. |
+| `-m`, `--model` | string | none | Embedding model id (LiteLLM). Any embedding provider: `text-embedding-3-small` (OpenAI), `gemini/gemini-embedding-001` (Google), `openai/<id>` for local servers, or `local:<hf-model-id>` for a local sentence-transformers model (needs the `late` extra). Omit to keep dummy embeddings. |
 
 ```bash
 chunk-tune init

@@ -5,6 +5,7 @@ Dummy embeddings and the dummy reranker only; no API calls, no model downloads.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +28,14 @@ except TypeError:
 
 EVAL_CMDS = ["evaluate", "compare", "recommend"]
 ALL_CMDS = [*EVAL_CMDS, "estimate"]
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    """Strip ANSI colours; Rich colours Typer's error box when it detects CI."""
+    return _ANSI.sub("", text)
 
 
 def _write_docs(corpus: Path, n: int, sentences: int = 60) -> None:
@@ -83,7 +92,7 @@ def corpus(tmp_path: Path) -> Path:
 def test_retrieval_mode_rejects_unknown(tmp_path: Path, corpus: Path, cmd: str) -> None:
     res = _run(cmd, str(corpus), "--config", str(_cfg(tmp_path)), "--retrieval-mode", "sparse")
     assert res.exit_code == 2
-    assert "--retrieval-mode" in res.stderr
+    assert "--retrieval-mode" in _plain(res.stderr)
 
 
 @pytest.mark.parametrize("cmd", ALL_CMDS)
@@ -91,7 +100,7 @@ def test_retrieval_mode_rejects_unknown(tmp_path: Path, corpus: Path, cmd: str) 
 def test_reranker_rejects_bad_spec(tmp_path: Path, corpus: Path, cmd: str, spec: str) -> None:
     res = _run(cmd, str(corpus), "--config", str(_cfg(tmp_path)), "--reranker", spec)
     assert res.exit_code == 2
-    assert "--reranker" in res.stderr
+    assert "--reranker" in _plain(res.stderr)
 
 
 # ---------------------------------------------------------------------------

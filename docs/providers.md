@@ -63,4 +63,4 @@ The MCP server does not accept `api_key` in tool JSON. Configure `CHUNKTUNER_API
 
 ## RAGAS
 
-Faithfulness and answer-relevancy still go through `RagasBridge` (LangChain stack). For non-OpenAI setups, configure the underlying LangChain/OpenAI env vars separately if required; see the evaluator docstring in `eval/evaluator.py` for the known limitation.
+Faithfulness and answer-relevancy still go through `RagasBridge` (LangChain stack). For non-OpenAI setups, configure the underlying LangChain/OpenAI env vars separately if required; see the `RagasBridge.is_configured` docstring in `eval/ragas_bridge.py` for the known limitation.

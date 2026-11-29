@@ -1,3 +1,0 @@
-# `chunking`
-
-::: chunktuner.chunking
