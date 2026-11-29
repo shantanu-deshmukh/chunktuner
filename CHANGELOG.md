@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Breaking
 
 - The MCP server moved to the MCP Python SDK v2: the `mcp` extra (and dev group) now needs

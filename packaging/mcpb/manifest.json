@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "chunktuner",
   "display_name": "chunktuner",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Benchmark chunking strategies on your corpus and recommend the best RAG chunking config.",
   "long_description": "Runs chunktuner's MCP server (list_strategies, preview_chunks, evaluate_chunking, recommend_config) on the chunktuner release from PyPI. Tools only read files under the corpus folder you choose. Without an embedding model they use deterministic dummy embeddings (no API cost).",
   "author": {

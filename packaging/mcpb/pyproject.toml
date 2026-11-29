@@ -2,7 +2,7 @@
 # The pin is the chunktuner release on PyPI; scripts/release.sh keeps it in sync.
 [project]
 name = "chunktuner-mcpb"
-version = "0.2.1"
+version = "0.3.0"
 description = "MCP bundle (.mcpb) launcher for the chunktuner MCP server"
 requires-python = ">=3.11"
-dependencies = ["chunktuner[mcp]==0.2.1"]
+dependencies = ["chunktuner[mcp]==0.3.0"]
