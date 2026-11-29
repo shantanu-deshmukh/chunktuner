@@ -502,16 +502,29 @@ def tokenizer_encoding(ws: WorkspaceConfig) -> str:
     return enc
 
 
-def registry_for(ws: WorkspaceConfig) -> StrategyRegistry:
-    """Strategy registry using the workspace tokenizer (shared default registry otherwise)."""
+def registry_for(
+    ws: WorkspaceConfig,
+    *,
+    llm_model: str | None = None,
+    llm_api_base: str | None = None,
+    llm_api_key: str | None = None,
+) -> StrategyRegistry:
+    """Strategy registry using the workspace tokenizer and the ``agentic`` LLM settings.
+
+    Returns the shared ``default_registry`` (never mutated) when the tokenizer is the default
+    and no LLM setting is given; otherwise builds a fresh registry.
+    """
     enc = tokenizer_encoding(ws)
-    if enc == DEFAULT_TOKENIZER_ENCODING:
+    has_llm = any(v is not None for v in (llm_model, llm_api_base, llm_api_key))
+    if enc == DEFAULT_TOKENIZER_ENCODING and not has_llm:
         from chunktuner.chunking import default_registry
 
         return default_registry
     from chunktuner.chunking.bootstrap import build_full_registry
 
-    return build_full_registry(enc)
+    return build_full_registry(
+        enc, llm_model=llm_model, llm_api_base=llm_api_base, llm_api_key=llm_api_key
+    )
 
 
 def file_ingestor(root: Path, ws: WorkspaceConfig) -> Any:

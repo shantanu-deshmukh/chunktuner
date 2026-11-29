@@ -47,7 +47,7 @@ docs = RepoIngestor().ingest_repo(Path("./my-repo"))
 ## Strategies and registries
 
 - **`default_registry`** — strategies that imported successfully on this install (optional deps may be missing).
-- **`build_full_registry(encoding="cl100k_base")`** — rebuild with a specific tiktoken encoding.
+- **`build_full_registry(encoding="cl100k_base", *, llm_model=None, llm_api_base=None, llm_api_key=None)`** — rebuild with a specific tiktoken encoding; the `llm_*` settings configure the `agentic` strategy (a `model` in its params still wins; default `gpt-4o-mini`).
 
 ```python
 from chunktuner import default_registry, build_full_registry

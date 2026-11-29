@@ -349,3 +349,43 @@ def test_dummy_embeddings_never_create_cache(workspace) -> None:
     )
     assert res.exit_code == 0
     assert not (cache_dir / "chunktuner_cache.sqlite").exists()
+
+
+def test_recommend_llm_model_and_api_base_reach_agentic(
+    workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import litellm
+
+    corpus, cfg, _ = workspace
+    calls: list[dict] = []
+
+    def fake_completion(**kw: object) -> SimpleNamespace:
+        calls.append(kw)
+        content = json.dumps({"chunks": [{"start_offset": 0, "end_offset": 200}]})
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    res = runner.invoke(
+        app,
+        [
+            "recommend",
+            str(corpus),
+            "--strategies",
+            "agentic",
+            "--config",
+            str(cfg),
+            "--llm-model",
+            "cli/agentic-model",
+            "--api-base",
+            "http://llm.local",
+            "--yes",
+            "--no-baseline",
+            "--output-format",
+            "json",
+        ],
+    )
+    assert res.exit_code == 0, res.stderr
+    assert calls, "agentic must call litellm.completion"
+    assert {c["model"] for c in calls} == {"cli/agentic-model"}
+    assert {c.get("api_base") for c in calls} == {"http://llm.local"}
+    assert json.loads(res.stdout)["best"]["strategy_name"] == "agentic"

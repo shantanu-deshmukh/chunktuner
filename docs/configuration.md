@@ -39,7 +39,7 @@ An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mo
 | `CHUNK_TUNER_BASE_DIR` | **MCP / API security**: corpus root; every tool path must resolve under this directory |
 | `CHUNKTUNER_API_BASE` | Optional API base URL for LiteLLM (CLI fallback when `api_base` is unset in YAML; used by MCP server) |
 | `CHUNKTUNER_API_KEY` | Optional API key for LiteLLM (CLI fallback when `api_key` is unset in YAML; used by MCP server) |
-| `CHUNKTUNER_LLM_MODEL` | Default LLM model id for the MCP server (dataset generation and generation metrics), whether or not tools pass an embedding model |
+| `CHUNKTUNER_LLM_MODEL` | Default LLM model id for the MCP server (`agentic`, dataset generation and generation metrics), whether or not tools pass an embedding model |
 | `CHUNKTUNER_MAX_PREVIEW_CHARS` | Maximum `text` length accepted by the MCP `preview_chunks` tool (default `500000` characters) |
 | `CHUNK_TUNER_API_TOKEN` | **HTTP API**: when set, every request except `GET /health` must send `Authorization: Bearer <token>`; unset means no auth |
 | `CHUNKTUNER_SKIP_OFFSET_VALIDATION` | Set to `1` to skip chunk offset validation (debugging only) |

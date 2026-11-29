@@ -108,6 +108,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `evaluate` and `recommend` crashed on unknown strategy names; they now exit with an error
   message. `compare` on a folder with no supported documents now says so.
 - `cache stats` under-reported the cache size (vectors are stored as float64).
+- `agentic` ignored the configured LLM: it always called `gpt-4o-mini` with no
+  `api_base` / `api_key`, whatever `--llm-model`, `--api-base`, `--api-key`, yaml
+  `llm_model` or `CHUNKTUNER_LLM_MODEL` said. It now uses them on `evaluate`, `compare`,
+  `recommend`, parallel tuner workers and the MCP server; a `model` in the strategy's params
+  still wins. New `build_full_registry(llm_model=, llm_api_base=, llm_api_key=)` and
+  `AgenticStrategy(model=)`.
+- `agentic` was missing from `default_registry` (and so from `preview`, `estimate` and the
+  CLI's default registry) because of an import cycle between `chunktuner.config` and
+  `chunktuner.eval`.
+- On installs without the `semantic` extra, `markdown_semantic` was still registered and
+  failed when it chunked; like `semantic`, it is now registered only when `semchunk` is
+  importable.
+- The documentation site's navigation left out the FAQ, Troubleshooting, Providers,
+  Metrics glossary, Contributing and Integrations pages. The navigation and API pages are
+  now built only by `scripts/gen_api_pages.py`.
+- `evaluate --embedding-model` and `init --model` help said every model calls LiteLLM;
+  `local:<hf-model-id>` runs locally.
 
 ## [0.2.1] - 2026-11-18
 
@@ -167,11 +184,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - RAGAS extra failed to import with recent `pyarrow` because of an old `datasets` version.
 - Embedding cache stored vectors as float32, so warm-cache runs could differ slightly from
   uncached runs; vectors are now stored at full precision (old entries still load).
-- The documentation site's navigation left out the FAQ, Troubleshooting, Providers,
-  Metrics glossary, Contributing and Integrations pages. The navigation and API pages are
-  now built only by `scripts/gen_api_pages.py`.
-- `evaluate --embedding-model` and `init --model` help said every model calls LiteLLM;
-  `local:<hf-model-id>` runs locally.
 
 ## [0.1.2] - 2026-05-11
 

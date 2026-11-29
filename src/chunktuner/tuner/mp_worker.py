@@ -46,7 +46,12 @@ def mp_evaluate_task(task: dict) -> dict:
     from chunktuner.eval.score_calculator import ScoreCalculator
     from chunktuner.models import ChunkConfig, Document, EvalDataset
 
-    reg = build_full_registry(task.get("encoding", "cl100k_base"))
+    reg = build_full_registry(
+        task.get("encoding", "cl100k_base"),
+        llm_model=task.get("llm_answer_model"),
+        llm_api_base=task.get("llm_api_base"),
+        llm_api_key=task.get("llm_api_key"),
+    )
     strategy_name = task["strategy_name"]
     if strategy_name not in reg.names():
         available = sorted(reg.names())

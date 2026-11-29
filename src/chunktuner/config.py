@@ -7,8 +7,6 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
-from chunktuner.eval.embeddings import validate_embedding_model_spec
-from chunktuner.eval.rerankers import validate_reranker_spec
 from chunktuner.models import EmbeddingMode, RetrievalMode
 
 # Default tiktoken encoding (GPT-4 / cl100k family)
@@ -47,11 +45,17 @@ class WorkspaceConfig(BaseModel):
     @field_validator("embedding_model")
     @classmethod
     def _check_embedding_model(cls, value: str | None) -> str | None:
+        # Imported here: ``chunktuner.eval`` imports this module, so a top-level import is a
+        # cycle that made ``chunking.agentic`` (which imports config) fail to register.
+        from chunktuner.eval.embeddings import validate_embedding_model_spec
+
         return None if value is None else validate_embedding_model_spec(value)
 
     @field_validator("reranker")
     @classmethod
     def _check_reranker(cls, value: str | None) -> str | None:
+        from chunktuner.eval.rerankers import validate_reranker_spec
+
         return None if value is None else validate_reranker_spec(value)
 
 

@@ -108,7 +108,16 @@ def register(app: typer.Typer) -> None:
         ws = load_workspace(config)
         use_case = ws_setting(ws, "use_case", use_case, DEFAULT_USE_CASE)
         max_docs = ws_setting(ws, "max_docs", max_docs, 20)
-        registry = registry_for(ws)
+        resolved_api_base, resolved_api_key = resolve_provider_config(ws)
+        resolved_api_base = api_base or resolved_api_base
+        resolved_api_key = api_key or resolved_api_key
+        resolved_llm_model = llm_model if llm_model is not None else ws.llm_model
+        registry = registry_for(
+            ws,
+            llm_model=resolved_llm_model,
+            llm_api_base=resolved_api_base,
+            llm_api_key=resolved_api_key,
+        )
         names = [s.strip() for s in strategies.split(",") if s.strip()]
         check_strategy_names(names, registry)
         mode, rerank_spec = resolve_retrieval(ws, retrieval_mode, reranker)
@@ -116,10 +125,6 @@ def register(app: typer.Typer) -> None:
         resolved_embedding_model = resolve_embedding_model(ws, embedding_model)
         rr = build_retrieval(mode, rerank_spec, yes=yes)
         cache_dir = workspace_cache_dir(ws)
-        resolved_api_base, resolved_api_key = resolve_provider_config(ws)
-        resolved_api_base = api_base or resolved_api_base
-        resolved_api_key = api_key or resolved_api_key
-        resolved_llm_model = llm_model if llm_model is not None else ws.llm_model
 
         embed_fn = build_embedding(
             resolved_embedding_model,

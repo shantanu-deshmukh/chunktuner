@@ -32,7 +32,12 @@ def _fuzzy_token_match(
 
 
 class AgenticStrategy:
-    """LLM proposes UTF-8 character spans; validates offsets against ``doc.content``."""
+    """LLM proposes UTF-8 character spans; validates offsets against ``doc.content``.
+
+    The LLM is ``config.params["model"]`` when set, else the constructor ``model`` (the
+    CLI / MCP ``llm_model``), else ``DEFAULT_LLM_MODEL``. ``api_base`` / ``api_key`` are
+    passed to every ``litellm.completion`` call when set.
+    """
 
     name = "agentic"
     supported_content_types = ["text", "markdown"]
@@ -43,8 +48,10 @@ class AgenticStrategy:
         encoding_name: str = "cl100k_base",
         api_base: str | None = None,
         api_key: str | None = None,
+        model: str | None = None,
     ):
         self._enc = tiktoken.get_encoding(encoding_name)
+        self.model = model
         self.api_base = api_base
         self.api_key = api_key
 
@@ -61,7 +68,7 @@ class AgenticStrategy:
         validate_content_type(self.name, self.supported_content_types, doc.content_type)
         import litellm
 
-        model = str(config.params.get("model", DEFAULT_LLM_MODEL))
+        model = str(config.params.get("model") or self.model or DEFAULT_LLM_MODEL)
         max_props = int(config.params.get("max_propositions", 40))
         content = doc.content
         truncated = len(content) > MAX_CHARS
@@ -158,4 +165,5 @@ class AgenticStrategy:
         }
 
     def default_param_grid(self) -> list[dict]:
-        return [{"model": DEFAULT_LLM_MODEL, "max_propositions": 30}]
+        """One config; its ``model`` is the constructor ``model`` or ``DEFAULT_LLM_MODEL``."""
+        return [{"model": self.model or DEFAULT_LLM_MODEL, "max_propositions": 30}]

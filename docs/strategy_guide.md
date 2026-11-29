@@ -68,7 +68,7 @@
 
 - **Best for:** High-value narrative docs where an LLM can propose span boundaries (API cost). Excluded from default tuner runs; only evaluated when named explicitly.
 - **How it works:** Prompts an LLM for JSON offsets; clamps to a 50k character prefix with a warning if truncated; optional fuzzy rejection when the model also supplies `text` / `chunk_text`.
-- **Key parameters:** `model`, `max_propositions`.
+- **Key parameters:** `model`, `max_propositions`. `model` defaults to the CLI `--llm-model` / workspace `llm_model` (MCP: `CHUNKTUNER_LLM_MODEL`), else `gpt-4o-mini`; calls use the resolved `api_base` / `api_key`.
 - **Performance:** Expensive (LLM per document); falls back to `recursive_character` if no valid chunks.
 - **When NOT to use:** Batch jobs without API budget; non-UTF-8 binary content.
 

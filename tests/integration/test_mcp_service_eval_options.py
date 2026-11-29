@@ -318,3 +318,25 @@ def test_recommend_hybrid_contextualized(corpus: Path) -> None:
     metrics = rec["best"]["metrics"]
     assert metrics["retrieval_mode"] == "hybrid"
     assert metrics["embedding_mode"] == "contextualized"
+
+
+def test_mcp_llm_model_reaches_agentic(corpus: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import litellm
+
+    calls: list[dict] = []
+
+    def fake_completion(**kw: object) -> SimpleNamespace:
+        calls.append(kw)
+        content = json.dumps({"chunks": [{"start_offset": 0, "end_offset": 200}]})
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    monkeypatch.setattr(service, "_MCP_LLM_MODEL", "mcp/agentic-model")
+    monkeypatch.setattr(service, "_MCP_API_BASE", "http://mcp-llm.local")
+    preview = preview_chunks_impl("word " * 100, "agentic", {}, content_type="text")
+    assert preview
+    rec = recommend_config_impl(str(corpus), "rag_qa", strategies=["agentic"])
+    assert rec["best"]
+    assert calls
+    assert {c["model"] for c in calls} == {"mcp/agentic-model"}
+    assert {c.get("api_base") for c in calls} == {"http://mcp-llm.local"}

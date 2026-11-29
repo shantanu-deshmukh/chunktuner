@@ -52,6 +52,13 @@ _MCP_API_BASE, _MCP_API_KEY = resolve_provider_config(_ws_defaults)
 _MCP_LLM_MODEL = os.environ.get("CHUNKTUNER_LLM_MODEL") or DEFAULT_LLM_MODEL
 
 
+def _mcp_registry() -> StrategyRegistry:
+    """Full registry whose ``agentic`` strategy uses the MCP LLM model and provider config."""
+    return build_full_registry(
+        llm_model=_MCP_LLM_MODEL, llm_api_base=_MCP_API_BASE, llm_api_key=_MCP_API_KEY
+    )
+
+
 def max_preview_chars() -> int:
     raw = os.environ.get("CHUNKTUNER_MAX_PREVIEW_CHARS")
     if raw is None or not str(raw).strip():
@@ -260,7 +267,7 @@ def preview_chunks_impl(
             f"preview_chunks text length {len(text)} exceeds limit of {lim} chars. "
             "Trim your input or use evaluate_chunking with a file path."
         )
-    reg = build_full_registry()
+    reg = _mcp_registry()
     strat = reg.get(strategy_name)
     doc = Document(id="preview", content=text, content_type=cast(Any, content_type))
     cfg = ChunkConfig(name=strategy_name, params=config)
@@ -314,7 +321,7 @@ def evaluate_chunking_impl(
     reranker_spec = _check_reranker(reranker)
     if strategies is not None:
         _validate_strategies(strategies)
-    reg = build_full_registry()
+    reg = _mcp_registry()
     names = strategies or ["fixed_tokens", "recursive_character"]
     if content_type is not None:
         allowed = set(reg.names(content_type))
@@ -410,7 +417,7 @@ def recommend_config_impl(
     if strategies is not None:
         _validate_strategies(strategies)
     embed = _embedding_fn(embedding_model, use_cache, embedding_mode)
-    reg = build_full_registry()
+    reg = _mcp_registry()
     uc = cast(UseCase, use_case)
     scope = cast(RetrievalScope, retrieval_scope)
     tuner = AutoTuner(

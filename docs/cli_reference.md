@@ -108,7 +108,7 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 | `--embedding-model` | string | none | If set, overrides workspace `embedding_model`. `local:<hf-model-id>` runs a sentence-transformers model locally (needs the `late` extra, downloads the model on first use; no prompt, no `max_tokens_per_run` check); any other non-empty model uses LiteLLM (prompts unless `--yes`). A bare `local` or `local:` exits 2 |
 | `--api-base` | string | none | OpenAI-compatible API base (overrides workspace / `CHUNKTUNER_API_BASE`) |
 | `--api-key` | string | none | API key for embeddings/LLM (overrides workspace / `CHUNKTUNER_API_KEY`) |
-| `--llm-model` | string | none | LiteLLM id for generation paths; default is workspace `llm_model` |
+| `--llm-model` | string | none | LiteLLM id for the `agentic` strategy and generation paths; default is workspace `llm_model` |
 | `--yes` | bool | false | Skip confirmation for real embeddings and `--generate-dataset` |
 | `--dataset` | path | none | JSON/YAML eval dataset (`queries`: `question`, `document_id`, `answer_spans`, optional `reference_answer`). `document_id` may be the file path relative to `path`, an absolute path, or the file name. Mutually exclusive with `--generate-dataset` |
 | `--generate-dataset` | bool | false | Generate questions with the resolved `--llm-model`; prompts unless `--yes`; cached under `cache_dir/datasets/` and reused for the same documents, model and settings. Run `estimate --generate-dataset` first |
