@@ -10,11 +10,13 @@ from chunktuner.cli.common import (
     USE_CASE_HELP,
     check_strategy_names,
     embedding_mode_option,
-    ingest_corpus,
+    ingest_target,
     is_paid_reranker_spec,
     load_workspace,
     max_docs_help,
+    path_or_url_argument,
     registry_for,
+    repo_option,
     reranker_option,
     resolve_embedding_mode,
     resolve_retrieval,
@@ -35,7 +37,8 @@ RERANK_CANDIDATES = 20
 def register(app: typer.Typer) -> None:
     @app.command("estimate")
     def estimate_cmd(
-        path: Path = typer.Argument(..., exists=True),
+        path: str = path_or_url_argument(),
+        repo: bool = repo_option(),
         strategies: str = typer.Option(
             "fixed_tokens,recursive_character",
             "--strategies",
@@ -90,10 +93,10 @@ def register(app: typer.Typer) -> None:
         check_strategy_names(names, registry)
         mode, rerank_spec = resolve_retrieval(ws, retrieval_mode, reranker)
         emb_mode = resolve_embedding_mode(ws, embedding_mode, mode)
-        docs, _root = ingest_corpus(path, ws)
+        docs, _root, corpus = ingest_target(path, ws, repo=repo)
         # Same doc selection as evaluate/compare/recommend: skip unsupported content types
         # (warning on stderr), exit 1 if none remain, then cap at max_docs.
-        docs = select_supported_docs(docs, names, registry, path)[:max_docs]
+        docs = select_supported_docs(docs, names, registry, corpus)[:max_docs]
         param_grid: dict[str, list[dict]] = {}
         for n in names:
             param_grid[n] = registry.get(n).default_param_grid()

@@ -38,7 +38,7 @@ When baseline mode is enabled (default), `AutoTuner.recommend` evaluates `fixed_
 
 ### Is the MCP server safe to give filesystem access?
 
-Tools that take a `path` argument resolve it under `CHUNK_TUNER_BASE_DIR` via `chunktuner.api.security.require_under_base` (see `src/chunktuner/mcp/service.py`). Paths outside the base directory are rejected.
+Tools that take a `path` argument resolve it under `CHUNK_TUNER_BASE_DIR` via `chunktuner.api.security.require_under_base` (see `src/chunktuner/mcp/service.py`). Paths outside the base directory are rejected. http(s) URLs are rejected unless the server runs with `CHUNK_TUNER_ALLOW_URLS=1`, and even then only public addresses are fetched (see [MCP setup](mcp_setup.md)).
 
 ### Which MCP tools exist?
 

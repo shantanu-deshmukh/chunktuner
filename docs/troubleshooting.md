@@ -38,6 +38,13 @@ Generation metrics run only with `--generation-metrics` (or `generation_metrics:
 
 `require_under_base` rejects paths that do not resolve under `CHUNK_TUNER_BASE_DIR`. Use paths inside that tree, and set the base to a **directory** that is an ancestor of your corpus files.
 
+## URL errors (`URL inputs are disabled` / `SSRF guard`)
+
+- `URL inputs are disabled; set CHUNK_TUNER_ALLOW_URLS=1`: MCP and the HTTP API reject http(s) inputs unless the server runs with `CHUNK_TUNER_ALLOW_URLS=1`. The CLI needs no flag.
+- `SSRF guard: ... resolves to a private, loopback, link-local or reserved address`: the host (or a redirect target) resolves to a non-public address. This also applies to the CLI, so `localhost` or intranet docs servers cannot be fetched; save the page and pass the local file instead.
+- `Unsupported content type`: only HTML, plain text, markdown and PDF responses are accepted. PDFs need the `docling` extra.
+- `exceeds the ... byte limit` / `exceeded 30s`: responses are capped at 10 MB and 30 seconds. Download large files and pass the local path.
+
 ## Low retrieval metric scores
 
 - Try different `max_tokens` / overlap settings on `fixed_tokens`, or other strategies (`chunk-tune analyze` suggests a starting heuristic).

@@ -88,7 +88,7 @@ result = tuner.recommend(
 print(result.best.config)
 ```
 
-Use `ingest_path` when you have a single file, or `ingest_dir` for a tree. See [Python API](python_api.md) for `URLIngestor`, `RepoIngestor`, caching, and parallel tuning.
+Use `ingest_path` when you have a single file, or `ingest_dir` for a tree. From the CLI, any command also takes an http(s) URL, and `--repo` walks a local code repository. See [Python API](python_api.md) for `URLIngestor`, `RepoIngestor`, caching, and parallel tuning.
 
 ---
 

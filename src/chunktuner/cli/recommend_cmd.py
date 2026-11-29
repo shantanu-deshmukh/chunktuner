@@ -24,10 +24,12 @@ from chunktuner.cli.common import (
     emit_output,
     generation_metrics_option,
     generation_metrics_text,
-    ingest_corpus,
+    ingest_target,
     load_workspace,
     max_docs_help,
+    path_or_url_argument,
     registry_for,
+    repo_option,
     reranker_option,
     resolve_embedding_mode,
     resolve_embedding_model,
@@ -48,7 +50,6 @@ from chunktuner.config import (
 )
 from chunktuner.eval.evaluator import Evaluator
 from chunktuner.eval.score_calculator import ScoreCalculator
-from chunktuner.ingestion.file_ingestor import FileIngestor
 from chunktuner.models import EmbeddingMode, RetrievalMode, RetrievalScope, UseCase
 from chunktuner.tuner.auto_tuner import AutoTuner
 
@@ -56,7 +57,8 @@ from chunktuner.tuner.auto_tuner import AutoTuner
 def register(app: typer.Typer) -> None:
     @app.command("recommend")
     def recommend_cmd(
-        path: Path = typer.Argument(..., exists=True),
+        path: str = path_or_url_argument(),
+        repo: bool = repo_option(),
         strategies: str = typer.Option(
             "fixed_tokens,recursive_character",
             "--strategies",
@@ -141,16 +143,8 @@ def register(app: typer.Typer) -> None:
             no_cache=no_cache,
             yes=yes,
         )
-        docs, root = ingest_corpus(path, ws)
-        if not docs:
-            exts = ", ".join(sorted(FileIngestor.SUPPORTED_EXTENSIONS))
-            typer.secho(
-                f"No supported documents found in {path}.\nSupported extensions: {exts}",
-                fg=typer.colors.RED,
-                err=True,
-            )
-            raise typer.Exit(code=1)
-        docs = select_supported_docs(docs, names, registry, path)[:max_docs]
+        docs, root, corpus = ingest_target(path, ws, repo=repo)
+        docs = select_supported_docs(docs, names, registry, corpus)[:max_docs]
         check_token_budget(
             ws,
             docs,

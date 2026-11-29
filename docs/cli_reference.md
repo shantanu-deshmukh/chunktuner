@@ -30,13 +30,29 @@ Fails with exit code `1` if `.autochunk.yaml` already exists.
 
 ---
 
+## URL and repository inputs
+
+Every command below takes an `http://` / `https://` URL in place of a path. The URL is fetched once
+through the SSRF guard: private, loopback, link-local and reserved addresses are refused on every
+redirect hop, the response is capped at 10 MB and 30 seconds, and only HTML, plain text, markdown and
+PDF are accepted. Errors exit with code 1. With `--repo`, a local directory is walked as a code
+repository instead of a document folder. Remote git URLs are not cloned.
+
+```bash
+chunk-tune estimate https://example.com/docs/guide.html
+chunk-tune recommend ./my-repo --repo --strategies code_ast,code_window
+```
+
+---
+
 ## `chunk-tune analyze`
 
 Structural scan using tiktoken and heuristics — **no embeddings, no external APIs**.
 
 | Argument / flag | Type | Default | Description |
 |-----------------|------|---------|-------------|
-| `path` | path | (required) | File or directory |
+| `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
+| `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--content-type` | string | auto | Override detected type |
 | `--output-format` | choice | `table` | `table`, `json`, or `yaml` |
 | `--config` | path | none | Workspace YAML |
@@ -66,7 +82,8 @@ Dry-run **token, cost, and wall-time** estimates using `CostEstimator` — no AP
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `path` | path | (required) | File or directory |
+| `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
+| `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | `fixed_tokens,recursive_character` | Comma-separated strategy names |
 | `--use-case` | string | `rag_qa` | Scoring profile label (for consistency with other commands) |
 | `--max-docs` | int | `100` (or `max_docs` in YAML) | Cap documents after ingest and unsupported-type filtering |
@@ -102,7 +119,8 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `path` | path | (required) | File or directory |
+| `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
+| `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | `fixed_tokens,recursive_character` | Comma-separated names |
 | `--use-case` | string | `rag_qa` (or `use_case` in YAML) | `rag_qa`, `search`, `summarization`, `code_assist` |
 | `--max-docs` | int | `20` (or `max_docs` in YAML) | Max documents |
@@ -146,7 +164,8 @@ Full **AutoTuner** grid over strategies and default (or filtered) param grids; p
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `path` | path | (required) | File or directory |
+| `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
+| `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | `fixed_tokens,recursive_character` | Comma-separated names |
 | `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Use case for scoring |
 | `--max-docs` | int | `20` (or `max_docs` in YAML) | Max documents |
@@ -175,7 +194,8 @@ Side-by-side comparison using the **first** default param set per strategy. Rich
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `path` | path | (required) | File or directory |
+| `path` | string | (required) | File, directory or http(s) URL (one document: HTML, plain text, markdown, or PDF with the `docling` extra) |
+| `--repo` | flag | off | Treat a local directory as a code repository: skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL (clone first) |
 | `--strategies` | string | **required** | Comma-separated names |
 | `--use-case` | string | `rag_qa` (or `use_case` in YAML) | Use case |
 | `--max-docs` | int | `15` (or `max_docs` in YAML) | Max documents |
@@ -203,7 +223,7 @@ Chunk a **single** document from a file path or inline string — no embeddings.
 
 | Argument / flag | Type | Default | Description |
 |-----------------|------|---------|-------------|
-| `target` | string | (required) | File path or raw text |
+| `target` | string | (required) | File path, http(s) URL, or raw text |
 | `-s`, `--strategy` | string | **required** | Registered strategy name |
 | `--params` | JSON string | `{}` | Strategy params, e.g. `'{"max_tokens":256}'` |
 | `--output-format` | choice | `table` | `table`, `json`, or `yaml` |

@@ -24,10 +24,12 @@ from chunktuner.cli.common import (
     confirm_generation_metrics,
     embedding_mode_option,
     generation_metrics_option,
-    ingest_corpus,
+    ingest_target,
     load_workspace,
     max_docs_help,
+    path_or_url_argument,
     registry_for,
+    repo_option,
     reranker_option,
     resolve_embedding_mode,
     resolve_embedding_model,
@@ -55,7 +57,8 @@ console = Console()
 def register(app: typer.Typer) -> None:
     @app.command("compare")
     def compare_cmd(
-        path: Path = typer.Argument(..., exists=True),
+        path: str = path_or_url_argument(),
+        repo: bool = repo_option(),
         strategies: str = typer.Option(..., "--strategies", help="Comma-separated names"),
         use_case: str | None = typer.Option(None, "--use-case", help=USE_CASE_HELP),
         max_docs: int | None = typer.Option(None, "--max-docs", help=max_docs_help(15)),
@@ -116,8 +119,8 @@ def register(app: typer.Typer) -> None:
             no_cache=no_cache,
             yes=yes,
         )
-        docs, root = ingest_corpus(path, ws)
-        docs = select_supported_docs(docs, names, registry, path)[:max_docs]
+        docs, root, corpus = ingest_target(path, ws, repo=repo)
+        docs = select_supported_docs(docs, names, registry, corpus)[:max_docs]
         # compare runs only the first config of each strategy's default grid.
         check_token_budget(
             ws,
@@ -195,7 +198,7 @@ def register(app: typer.Typer) -> None:
         if report:
             lines = [
                 "# Chunking comparison\n",
-                f"Path: `{path}`\n\n",
+                f"Path: `{corpus}`\n\n",
                 "| " + " | ".join(rows[0].keys()) + " |\n",
             ]
             lines.append("| " + " | ".join("---" for _ in rows[0]) + " |\n")

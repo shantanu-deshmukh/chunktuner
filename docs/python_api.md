@@ -23,7 +23,10 @@ single = fi.ingest_path(Path("/safe/corpus/readme.md"))  # list[Document]
 
 ### `URLIngestor`
 
-Fetch a single HTTP(S) URL into one `Document` (`ingest_url`).
+Fetch a single HTTP(S) URL into one `Document` (`ingest_url`). The response's content type decides
+the document type: HTML → `html` (scripts, styles, nav and footer stripped), `text/markdown` → `markdown`,
+`text/plain` → `text`, `application/pdf` → `pdf` (converted with docling, `chunktuner[docling]`). Other
+content types are refused.
 
 ```python
 from chunktuner import URLIngestor
@@ -31,9 +34,24 @@ from chunktuner import URLIngestor
 doc = URLIngestor().ingest_url("https://example.com/page.html")
 ```
 
+Every fetch goes through an SSRF guard (`chunktuner.ingestion.url_guard`):
+
+- the host is resolved with `getaddrinfo` (IPv4 and IPv6) and refused if **any** address is private,
+  loopback, link-local, CGNAT, multicast, reserved or unspecified (IPv4-mapped, 6to4 and NAT64 IPv6
+  addresses are unwrapped and checked too);
+- the connection is pinned to the checked address (TLS still verifies the real hostname);
+- redirects are followed manually and every hop is checked again (`max_redirects=5`);
+- the body is capped (`max_bytes`, default 10 MB) and the whole fetch at `timeout` (30 s);
+- proxy environment variables are ignored, and the `User-Agent` is `chunktuner/<version>`.
+
+Refusals raise `URLGuardError` (a `ValueError`). Constructor options: `strip_patterns`, `max_bytes`,
+`max_redirects`.
+
 ### `RepoIngestor`
 
-Walk a checkout for code and markdown-like files (`ingest_repo`).
+Walk a local checkout for code, `.md` and `.txt` files (`ingest_repo`). It skips `node_modules`,
+`__pycache__`, `.git`, `dist`, `build`, `.venv`, `venv`, `*.min.js` and files whose resolved path leaves the
+root (symlinks). Code documents get a `language` from the extension; `strip_patterns` applies to prose only.
 
 ```python
 from pathlib import Path

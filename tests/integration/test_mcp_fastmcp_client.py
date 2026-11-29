@@ -433,3 +433,54 @@ def test_mcp_session_generation_metrics(
             assert "chunktuner[ragas]" in text
 
     asyncio.run(body())
+
+
+def test_mcp_session_url_gate_and_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from chunktuner.mcp import service
+    from chunktuner.models import Document
+
+    calls: list[str] = []
+
+    def fake(self: object, url: str, *, timeout: float = 30.0) -> Document:
+        calls.append(url)
+        return Document(
+            id="u", content="Remote text body. " * 40, content_type="text", source_url=url
+        )
+
+    monkeypatch.setenv("CHUNK_TUNER_BASE_DIR", str(tmp_path))
+    monkeypatch.delenv("CHUNK_TUNER_ALLOW_URLS", raising=False)
+    monkeypatch.setattr(service.URLIngestor, "ingest_url", fake)
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "v.js").write_text("function v() { return 1; }\n")
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n" * 10)
+    url = "https://example.com/a.txt"
+    args = {"path": url, "strategies": ["fixed_tokens"], "dry_run": True}
+
+    async def body() -> None:
+        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+            tools = {t.name: t for t in (await session.list_tools()).tools}
+            for name in ("evaluate_chunking", "recommend_config"):
+                props = tools[name].inputSchema["properties"]
+                assert "repo" in props
+                assert "repo" not in tools[name].inputSchema.get("required", [])
+            assert "url" in tools["preview_chunks"].inputSchema["properties"]
+
+            off = await session.call_tool("evaluate_chunking", args)
+            assert off.isError is True
+            assert "CHUNK_TUNER_ALLOW_URLS=1" in _tool_payload(off)
+            assert calls == []
+
+            monkeypatch.setenv("CHUNK_TUNER_ALLOW_URLS", "1")
+            on = await session.call_tool("evaluate_chunking", args)
+            assert on.isError is False
+            assert calls == [url]
+
+            repo = await session.call_tool(
+                "evaluate_chunking",
+                {"path": str(tmp_path), "repo": True, "strategies": ["code_window"]},
+            )
+            assert repo.isError is False
+            bad = await session.call_tool("recommend_config", {"path": url, "repo": True})
+            assert bad.isError is True
+
+    asyncio.run(body())

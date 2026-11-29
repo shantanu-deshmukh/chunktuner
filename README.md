@@ -15,8 +15,8 @@ Full documentation: [shantanu-deshmukh.github.io/chunktuner](https://shantanu-de
 ```mermaid
 flowchart TD
     Lib["Python library<br/>files, URLs, repos"] --> Ingest
-    CLI["CLI (chunk-tune)<br/>local files / directories"] --> Ingest
-    MCP["MCP server<br/>local files under CHUNK_TUNER_BASE_DIR"] --> Ingest
+    CLI["CLI (chunk-tune)<br/>files, directories, URLs, repos"] --> Ingest
+    MCP["MCP server<br/>files and repos under CHUNK_TUNER_BASE_DIR<br/>URLs opt-in (CHUNK_TUNER_ALLOW_URLS=1)"] --> Ingest
 
     Ingest["Ingest your documents"] --> Tune
 
@@ -36,7 +36,7 @@ When building a RAG pipeline, how you split documents into chunks directly impac
 
 It benchmarks strategies like fixed-token windows, recursive character splitting, semantic splitting, PDF structural chunking, and AST-based code chunking — then scores each one against retrieval metrics (token recall, MRR, NDCG) over an evaluation dataset (your own question file, LLM-generated questions, or a built-in placeholder dataset). Generation metrics (RAGAS faithfulness, answer relevancy) are opt-in (`--generation-metrics` with the `ragas` extra and a real dataset); they are reported next to the retrieval metrics but are not part of the default scores.
 
-The CLI and MCP server ingest local files and directories. URL and repository ingestion (`URLIngestor`, `RepoIngestor`) are available from the Python API.
+The CLI ingests local files and directories, a single http(s) URL (HTML, plain text, markdown or PDF) and, with `--repo`, a local code repository (vendor and build directories skipped). The MCP server and HTTP API take files and repositories under `CHUNK_TUNER_BASE_DIR`, and URLs only when `CHUNK_TUNER_ALLOW_URLS=1`. URL fetching always refuses private, loopback, link-local and reserved addresses, on every redirect hop.
 
 ---
 

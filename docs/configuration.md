@@ -38,6 +38,7 @@ An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mo
 |----------|--------|
 | `CHUNKTUNER_CACHE_DIR` | Used by `default_cache_dir()`; applies only when `cache_dir` is empty in the workspace config |
 | `CHUNK_TUNER_BASE_DIR` | **MCP / API security**: corpus root; every tool path must resolve under this directory |
+| `CHUNK_TUNER_ALLOW_URLS` | **MCP / API security**: set to `1` to let tools take an http(s) URL as `path` (and `url` in `preview_chunks`); any other value or unset rejects URLs. Fetches always go through the SSRF guard (public addresses only, re-checked on every redirect, 10 MB / 30 s cap, HTML / text / markdown / PDF only) |
 | `CHUNKTUNER_API_BASE` | Optional API base URL for LiteLLM (CLI fallback when `api_base` is unset in YAML; used by MCP server) |
 | `CHUNKTUNER_API_KEY` | Optional API key for LiteLLM (CLI fallback when `api_key` is unset in YAML; used by MCP server) |
 | `CHUNKTUNER_LLM_MODEL` | Default LLM model id for the MCP server (`agentic`, dataset generation and generation metrics), whether or not tools pass an embedding model |

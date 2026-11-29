@@ -18,7 +18,15 @@ _REPO_EXTENSIONS = frozenset(CODE_EXTENSIONS) | _PROSE_EXTENSIONS
 
 
 class RepoIngestor:
-    """Walk a repository tree into code or prose `Document` records (skips vendor dirs)."""
+    """Walk a repository tree into code or prose `Document` records (skips vendor dirs).
+
+    Skips ``node_modules``, ``__pycache__``, ``.git``, ``dist``, ``build``, ``.venv``, ``venv``,
+    ``*.min.js`` and any file whose resolved path leaves ``root`` (symlink escape).
+    ``strip_patterns`` (regexes) apply to prose files only; code is kept verbatim.
+    """
+
+    def __init__(self, *, strip_patterns: list[str] | None = None) -> None:
+        self.strip_patterns = strip_patterns
 
     def _skip(self, path: Path, root: Path) -> bool:
         rel = path.relative_to(root)
@@ -40,13 +48,17 @@ class RepoIngestor:
             if self._skip(path, root):
                 continue
             try:
+                path.resolve().relative_to(root)
+            except (OSError, ValueError):
+                continue
+            try:
                 raw = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
             detected = detect_content_type(path, raw)
             if detected in ("markdown", "text"):
                 ct: ContentType = "markdown" if detected == "markdown" else "text"
-                content = preprocess(raw, detected)
+                content = preprocess(raw, detected, strip_patterns=self.strip_patterns)
             else:
                 ct = "code"
                 content = raw

@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- URL and repository inputs. `analyze`, `estimate`, `evaluate`, `compare`, `recommend` and
+  `preview` accept an `http://` / `https://` URL (one document: HTML, plain text, markdown, or
+  PDF with the `docling` extra). `--repo` (all but `preview`) walks a local directory with
+  `RepoIngestor`, skipping `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`.
+  Remote git URLs are not cloned. Without `--repo`, local file and directory handling is unchanged.
+- MCP / HTTP API: `path` accepts an http(s) URL only when `CHUNK_TUNER_ALLOW_URLS=1`; otherwise
+  it is rejected before any network access. New optional fields: `repo` on `evaluate_chunking` /
+  `recommend_config` (directory under `CHUNK_TUNER_BASE_DIR`) and `url` on `preview_chunks`. (`text` is
+  now optional: pass exactly one of `text` / `url`).
+- User datasets can reference a URL document by its URL in `document_id`.
 - `paragraph_group` strategy: groups consecutive blank-line paragraphs
   (`paragraphs_per_chunk`, `overlap_paragraphs`) under a `max_tokens` cap; a paragraph over
   the cap is split into token windows. Default grid: 2/3/4 paragraphs × 0/1 overlap.
@@ -88,6 +98,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `URLIngestor` SSRF guard rewritten (`chunktuner.ingestion.url_guard`): every address from
+  `getaddrinfo` (IPv4 and IPv6) is checked, not only the first IPv4 one; the blocklist now covers
+  `0.0.0.0/8`, `100.64.0.0/10`, `fe80::/10`, multicast, reserved, and IPv4-mapped / 6to4 / NAT64
+  IPv6; the connection is pinned to the checked address (no DNS rebinding); redirects are
+  followed manually with every hop re-checked (5 max); responses are capped at 10 MB and 30 s;
+  only HTML, plain text, markdown and PDF are accepted; proxy environment variables are ignored;
+  `User-Agent: chunktuner/<version>`. Refusals raise `URLGuardError` (a `ValueError`).
+- `URLIngestor`: `text/plain` responses become `text` documents (previously `markdown`);
+  `metadata` gains `final_url`.
+- `RepoIngestor` skips files whose resolved path leaves the repository root (symlinks) and
+  takes `strip_patterns` (applied to prose files).
 - One extension → language map (`chunktuner.ingestion.content_type.CODE_EXTENSIONS`,
   `language_for_path()`) is used by `FileIngestor`, `RepoIngestor` and
   `detect_content_type`. `.tsx` files now get `language="tsx"` (was `typescript`) so they are

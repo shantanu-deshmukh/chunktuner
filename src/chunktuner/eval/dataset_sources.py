@@ -37,8 +37,9 @@ def align_user_dataset(
     """Map each query's ``document_id`` onto the ids of the ingested ``docs``.
 
     Ingested document ids are random per run, so user files reference documents by any of:
-    the document id, the file path relative to ``root``, the absolute path, or the bare file
-    name (when unique in the corpus). Returns the remapped dataset plus warnings.
+    the document id, the source URL (URL input), the file path relative to ``root``, the
+    absolute path, or the bare file name (when unique in the corpus). Returns the remapped
+    dataset plus warnings.
 
     Raises:
         ValueError: If the dataset has no queries or none match an ingested document.
@@ -53,6 +54,8 @@ def align_user_dataset(
             name_counts[name] = name_counts.get(name, 0) + 1
     for d in docs:
         lookup[d.id] = d.id
+        if d.source_url:
+            lookup.setdefault(d.source_url, d.id)
         if not d.path:
             continue
         p = Path(d.path)

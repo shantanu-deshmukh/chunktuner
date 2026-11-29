@@ -26,7 +26,8 @@ pip install 'chunktuner[mcp]'
 }
 ```
 
-- **`CHUNK_TUNER_BASE_DIR`**: every `path` argument to tools must resolve under this directory (security boundary).
+- **`CHUNK_TUNER_BASE_DIR`**: every local `path` argument to tools must resolve under this directory (security boundary).
+- **`CHUNK_TUNER_ALLOW_URLS`**: set to `1` to let `evaluate_chunking` / `recommend_config` take an http(s) URL as `path` and `preview_chunks` take `url`. Unset (or any other value), URLs are rejected before any network access. Allowed fetches still go through the SSRF guard: every resolved address (IPv4 and IPv6) must be public, the connection is pinned to the checked address, every redirect hop is re-checked (5 max), the body is capped at 10 MB and 30 s, and only HTML, plain text, markdown and PDF (with the `docling` extra) are accepted. Only enable it when the agent may fetch arbitrary public URLs from the server's network.
 - **`CHUNKTUNER_API_BASE`** / **`CHUNKTUNER_API_KEY`**: optional OpenAI-compatible endpoint and key for LiteLLM when tools pass an `embedding_model` (LM Studio, Ollama, etc.). Do not put secrets in MCP tool arguments.
 - **`CHUNKTUNER_LLM_MODEL`**: LiteLLM model id passed to the evaluator as `llm_answer_model` for MCP `evaluate_chunking` / `recommend_config` (dataset generation, generation metrics when enabled, etc.) and as the `agentic` strategy's model (also in `preview_chunks`); defaults to `gpt-4o-mini` when unset (see `chunktuner.config.DEFAULT_LLM_MODEL`). It applies regardless of whether an `embedding_model` is passed to the tool.
 - **`CHUNKTUNER_MAX_PREVIEW_CHARS`**: maximum `text` length accepted by `preview_chunks` (default `500000` characters); longer input is rejected with an error suggesting `evaluate_chunking` with a file path.
@@ -40,7 +41,7 @@ Cursor’s MCP configuration uses the same **`command` / `args` / `env`** shape 
 ## Data handling
 
 - **Embeddings:** When MCP tools are called with an `embedding_model`, `LiteLLMEmbeddingFunction` invokes your configured provider via LiteLLM (same as the CLI). An `embedding_model` of `local:<hf-model-id>` instead runs sentence-transformers on the server's machine (needs the `late` extra; the first call downloads the Hugging Face model; the dry run reports `embedding_cost_usd` 0). With no model, tools use `DummyEmbeddingFunction` — no external embedding calls (`src/chunktuner/mcp/service.py`).
-- **Document content:** Ingestion reads files under the validated `path` inside `CHUNK_TUNER_BASE_DIR`. The MCP server does not send document text to a chunktuner-operated cloud; stdout is reserved for the MCP JSON-RPC stream (`src/chunktuner/mcp/server.py`).
+- **Document content:** Ingestion reads files under the validated `path` inside `CHUNK_TUNER_BASE_DIR` or, with `CHUNK_TUNER_ALLOW_URLS=1`, fetches the given URL. The MCP server does not send document text to a chunktuner-operated cloud; stdout is reserved for the MCP JSON-RPC stream (`src/chunktuner/mcp/server.py`).
 - **Logging:** Tool timing is logged at INFO to **stderr** in `chunktuner.mcp.tools` (no document body in those messages).
 - **SQLite cache:** When a real `embedding_model` is used, `evaluate_chunking` / `recommend_config` cache embedding vectors in `~/.cache/chunktuner/chunktuner_cache.sqlite`. Pass `use_cache: false` to turn this off. Dummy embeddings are never cached. LLM-generated datasets (`generate_dataset: true`) are stored as JSON under `~/.cache/chunktuner/datasets/`. Use `chunk-tune cache stats|clear` to inspect or clear the embedding cache. See also [FAQ — caching](faq.md).
 
@@ -66,7 +67,7 @@ Use this when you want REST clients; MCP hosts talk to `chunk-tune-mcp` only.
 | Tool | Purpose |
 |------|---------|
 | `list_strategies` | Strategies + param schemas |
-| `preview_chunks` | Chunk inline text (no embeddings). Optional `content_type` (default `markdown`) |
+| `preview_chunks` | Chunk inline `text`, or a fetched `url` when `CHUNK_TUNER_ALLOW_URLS=1` (no embeddings). Optional `content_type` (default `markdown`) |
 | `evaluate_chunking` | Cost dry-run or full eval (dummy embeddings unless you pass a model + keys) |
 | `recommend_config` | Full tuner + ranking |
 
@@ -74,9 +75,10 @@ Use this when you want REST clients; MCP hosts talk to `chunk-tune-mcp` only.
 
 | Field | Default | Description |
 |-------|---------|-------------|
+| `repo` | `false` | Treat `path` (a directory under `CHUNK_TUNER_BASE_DIR`) as a code repository: walk it with `RepoIngestor`, which skips `node_modules`, `.git`, `dist`, `build`, virtualenvs and `*.min.js`. Not allowed with a URL |
 | `content_type` | none | `evaluate_chunking` keeps only documents of this type and the strategies that support it. `recommend_config` uses it to select strategies |
 | `top_k` | `5` | No effect on metrics. Retrieval depth is the effective k = 2000-token context budget / avg chunk tokens |
-| `dataset_path` | none | JSON/YAML eval dataset file. It must resolve under `CHUNK_TUNER_BASE_DIR` or the call is rejected. `document_id` may be the file path relative to `path`, an absolute path, or the file name |
+| `dataset_path` | none | JSON/YAML eval dataset file. It must resolve under `CHUNK_TUNER_BASE_DIR` or the call is rejected. `document_id` may be the file path relative to `path`, an absolute path, the file name, or the URL for a URL `path` |
 | `generate_dataset` | `false` | Generate questions with `CHUNKTUNER_LLM_MODEL`. MCP has no confirmation prompt, so call `evaluate_chunking` with `dry_run: true, generate_dataset: true` first and check `llm_dataset_tokens` / `llm_cost_usd`. The result is cached and reused. Mutually exclusive with `dataset_path` |
 | `retrieval_scope` | `document` | `document` or `corpus`: which ranking feeds the score's rank metrics |
 | `retrieval_mode` | `dense` | First-stage retrieval: `dense` (embedding similarity), `bm25` (lexical BM25, no embedding calls) or `hybrid` (dense + BM25 fused with reciprocal rank fusion). `bm25` and `hybrid` need the `bm25` extra |

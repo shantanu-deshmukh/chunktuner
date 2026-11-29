@@ -1,11 +1,12 @@
 """MCP / HTTP shared logic (path validation for corpus ``path`` arguments)."""
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, cast
 
-from chunktuner.api.security import require_under_base
+from chunktuner.api.security import _resolved_base_dir, require_under_base
 from chunktuner.cache.wrapped_embeddings import maybe_cache_embeddings
 from chunktuner.chunking.bootstrap import build_full_registry
 from chunktuner.chunking.registry import StrategyRegistry
@@ -33,6 +34,8 @@ from chunktuner.eval.rerankers import reranker_from_spec, validate_reranker_spec
 from chunktuner.eval.score_calculator import ScoreCalculator
 from chunktuner.eval.trivial_dataset import is_trivial, trivial_dataset_for_docs
 from chunktuner.ingestion.file_ingestor import FileIngestor
+from chunktuner.ingestion.repo_ingestor import RepoIngestor
+from chunktuner.ingestion.url_ingestor import URLIngestor, is_url
 from chunktuner.models import (
     ChunkConfig,
     Document,
@@ -47,6 +50,11 @@ from chunktuner.models import (
 from chunktuner.tuner.auto_tuner import AutoTuner
 
 DEFAULT_MAX_PREVIEW_CHARS = 500_000
+ALLOW_URLS_ENV = "CHUNK_TUNER_ALLOW_URLS"
+URL_INPUTS_DISABLED = "URL inputs are disabled; set CHUNK_TUNER_ALLOW_URLS=1 to allow http(s) URLs"
+REPO_NEEDS_LOCAL_DIR = "repo takes a local directory under CHUNK_TUNER_BASE_DIR"
+
+log = logging.getLogger("chunktuner.mcp.service")
 
 _ws_defaults = WorkspaceConfig()
 _MCP_API_BASE, _MCP_API_KEY = resolve_provider_config(_ws_defaults)
@@ -68,6 +76,67 @@ def max_preview_chars() -> int:
         return max(1, int(raw))
     except ValueError:
         return DEFAULT_MAX_PREVIEW_CHARS
+
+
+def url_inputs_allowed() -> bool:
+    """True iff ``CHUNK_TUNER_ALLOW_URLS`` is exactly ``"1"`` (read on every call)."""
+    return os.environ.get(ALLOW_URLS_ENV) == "1"
+
+
+def _require_url_allowed() -> None:
+    """Refuse URL inputs (before any network access) unless the env gate is on."""
+    if not url_inputs_allowed():
+        raise ValueError(URL_INPUTS_DISABLED)
+
+
+def _fetch_url(url: str) -> Document:
+    """Fetch one URL through the SSRF guard; every failure becomes a ``ValueError``."""
+    _require_url_allowed()
+    try:
+        doc = URLIngestor().ingest_url(url)
+    except ImportError as exc:
+        raise ValueError(str(exc)) from exc
+    except ValueError as exc:  # URLGuardError (SSRF refusal, size/redirect/HTTP failure)
+        raise ValueError(str(exc)) from exc
+    log.info("url_fetch doc_id=%s chars=%d", doc.id, len(doc.content))
+    return doc
+
+
+def _resolve_source(path: str, repo: bool) -> Path | str:
+    """Validate a corpus ``path``: an http(s) URL (gated) or a local path under the base dir.
+
+    Returns the URL string (not fetched yet) or the resolved local ``Path``.
+    """
+    if is_url(path):
+        if repo:
+            raise ValueError(REPO_NEEDS_LOCAL_DIR)
+        _require_url_allowed()
+        return path
+    p = require_under_base(path)
+    if not p.exists():
+        raise ValueError("path does not exist")
+    if repo and not p.is_dir():
+        raise ValueError(REPO_NEEDS_LOCAL_DIR)
+    return p
+
+
+def _load_docs(src: Path | str, repo: bool) -> tuple[list[Document], Path]:
+    """Load documents for a resolved source; the ``Path`` is the dataset-resolution root."""
+    if isinstance(src, str):
+        return [_fetch_url(src)], _resolved_base_dir()
+    if repo:
+        base = _resolved_base_dir()
+        docs = []
+        for d in RepoIngestor().ingest_repo(src):
+            try:
+                Path(d.path or "").resolve().relative_to(base)
+            except ValueError:
+                continue
+            docs.append(d)
+        return docs, src
+    root = src.parent if src.is_file() else src
+    fi = FileIngestor(root=root)
+    return (fi.ingest_path(src) if src.is_file() else fi.ingest_dir(src)), root
 
 
 def _validate_strategies(names: list[str]) -> None:
@@ -221,21 +290,20 @@ def _supported_docs(
 
 
 def _ingest(
-    p: Path,
+    src: Path | str,
     max_docs: int,
     content_type: str | None = None,
     *,
     names: list[str] | None = None,
     reg: StrategyRegistry | None = None,
+    repo: bool = False,
 ) -> tuple[list[Document], Path, list[str]]:
-    """Ingest ``p``; with ``content_type``, keep only matching docs (error if none match).
+    """Ingest ``src`` (local path, URL or repo dir); with ``content_type``, keep matching docs.
 
     With ``names``/``reg``, also drop docs some strategy in ``names`` cannot chunk (before
     the ``max_docs`` cap); the third item holds the skip messages.
     """
-    root = p.parent if p.is_file() else p
-    fi = FileIngestor(root=root)
-    docs = fi.ingest_path(p) if p.is_file() else fi.ingest_dir(p)
+    docs, root = _load_docs(src, repo)
     if content_type is not None:
         found = sorted({d.content_type for d in docs})
         docs = [d for d in docs if d.content_type == content_type]
@@ -299,20 +367,41 @@ def _dry_run_generation_queries(
 
 
 def preview_chunks_impl(
-    text: str,
+    text: str | None,
     strategy_name: str,
     config: dict[str, Any],
     content_type: str = "markdown",
+    *,
+    url: str | None = None,
 ) -> list[dict]:
+    """Chunk inline ``text`` or one fetched ``url`` (exactly one; URLs need the env gate).
+
+    For ``url`` the fetched document's detected content type is used, not ``content_type``.
+    """
+    if (text is None) == (url is None):
+        raise ValueError("preview_chunks needs exactly one of text or url")
+    if url is not None:
+        if not is_url(url):
+            raise ValueError("url must be an http(s) URL")
+        _require_url_allowed()
     lim = max_preview_chars()
-    if len(text) > lim:
+    if text is not None and len(text) > lim:
         raise ValueError(
             f"preview_chunks text length {len(text)} exceeds limit of {lim} chars. "
             "Trim your input or use evaluate_chunking with a file path."
         )
     reg = _mcp_registry()
     strat = reg.get(strategy_name)
-    doc = Document(id="preview", content=text, content_type=cast(Any, content_type))
+    if url is not None:
+        fetched = _fetch_url(url)
+        if len(fetched.content) > lim:
+            raise ValueError(
+                f"preview_chunks fetched content length {len(fetched.content)} exceeds limit "
+                f"of {lim} chars. Use evaluate_chunking with the URL as path."
+            )
+        doc = Document(id="preview", content=fetched.content, content_type=fetched.content_type)
+    else:
+        doc = Document(id="preview", content=cast(str, text), content_type=cast(Any, content_type))
     cfg = ChunkConfig(name=strategy_name, params=config)
     chunks = strat.chunk(doc, cfg)
     return [
@@ -345,6 +434,7 @@ def evaluate_chunking_impl(
     embedding_mode: str = "independent",
     use_cache: bool = True,
     generation_metrics: bool = False,
+    repo: bool = False,
 ) -> dict:
     """Evaluate strategies' default grids (or estimate cost with ``dry_run``).
 
@@ -354,10 +444,10 @@ def evaluate_chunking_impl(
     ``generate_dataset`` there is no confirmation prompt: call with ``dry_run=True`` first
     to see the LLM cost. ``generation_metrics`` (RAGAS faithfulness / answer relevancy,
     report-only) likewise has no prompt; the dry run reports its ``generation_*`` cost.
+    ``path`` may be an http(s) URL when ``CHUNK_TUNER_ALLOW_URLS=1`` (one fetched document);
+    ``repo`` walks a local directory with `RepoIngestor` (skips vendor dirs).
     """
-    p = require_under_base(path)
-    if not p.exists():
-        raise ValueError("path does not exist")
+    src = _resolve_source(path, repo)
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
     _check_retrieval_scope(retrieval_scope)
     _check_retrieval_mode(retrieval_mode)
@@ -378,7 +468,7 @@ def evaluate_chunking_impl(
                 f"Strategies for it: {sorted(allowed)}"
             )
     if dry_run:
-        docs, root, skipped = _ingest(p, max_docs, content_type, names=names, reg=reg)
+        docs, root, skipped = _ingest(src, max_docs, content_type, names=names, reg=reg, repo=repo)
         grid: dict[str, list[dict]] = {n: reg.get(n).default_param_grid() for n in names}
         gen_queries, gen_warnings = _dry_run_generation_queries(
             generation_metrics, docs, root, dataset_file, generate_dataset
@@ -410,7 +500,7 @@ def evaluate_chunking_impl(
             out["warnings"] = skipped + gen_warnings
         return out
     embed = _embedding_fn(embedding_model, use_cache, embedding_mode)
-    docs, root, skipped = _ingest(p, max_docs, content_type, names=names, reg=reg)
+    docs, root, skipped = _ingest(src, max_docs, content_type, names=names, reg=reg, repo=repo)
     ds, warnings = _resolve_dataset(docs, root, dataset_file, generate_dataset)
     warnings = skipped + warnings + _generation_warnings(generation_metrics, ds)
     scope = cast(RetrievalScope, retrieval_scope)
@@ -457,11 +547,13 @@ def recommend_config_impl(
     embedding_mode: str = "independent",
     use_cache: bool = True,
     generation_metrics: bool = False,
+    repo: bool = False,
 ) -> dict:
-    """Run the tuner; ``generate_dataset`` has no prompt — estimate via evaluate dry_run first."""
-    p = require_under_base(path)
-    if not p.exists():
-        raise ValueError("path does not exist")
+    """Run the tuner; ``generate_dataset`` has no prompt — estimate via evaluate dry_run first.
+
+    ``path``/``repo`` behave as in `evaluate_chunking_impl` (gated URLs, repo directories).
+    """
+    src = _resolve_source(path, repo)
     dataset_file = _check_dataset_args(dataset_path, generate_dataset)
     _check_retrieval_scope(retrieval_scope)
     _check_retrieval_mode(retrieval_mode)
@@ -500,7 +592,7 @@ def recommend_config_impl(
         if not run_names:
             bl_cfg = tuner._baseline_config(content_type)
             run_names = [bl_cfg.name] if bl_cfg is not None else []
-    docs, root, skipped = _ingest(p, max_docs, names=run_names, reg=reg)
+    docs, root, skipped = _ingest(src, max_docs, names=run_names, reg=reg, repo=repo)
     if not docs:
         raise ValueError("No documents to tune on")
     ds, warnings = _resolve_dataset(docs, root, dataset_file, generate_dataset)

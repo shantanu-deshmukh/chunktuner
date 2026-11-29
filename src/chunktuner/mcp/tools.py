@@ -105,6 +105,27 @@ GenerationMetrics = Annotated[
         )
     ),
 ]
+CorpusPath = Annotated[
+    str,
+    Field(
+        description=(
+            "Corpus file or directory under CHUNK_TUNER_BASE_DIR, or one http(s) URL when the "
+            "server sets CHUNK_TUNER_ALLOW_URLS=1 (fetched once through an SSRF guard: private, "
+            "loopback and link-local hosts are refused; HTML/Markdown/text, PDF with the "
+            "'docling' extra). URLs are rejected while the env var is unset or not '1'."
+        )
+    ),
+]
+RepoArg = Annotated[
+    bool,
+    Field(
+        description=(
+            "Treat `path` as a code repository: walk the directory under CHUNK_TUNER_BASE_DIR "
+            "for code and Markdown/text files, skipping node_modules, .git, __pycache__, dist, "
+            "build, .venv, venv and *.min.js. Not allowed with a URL."
+        )
+    ),
+]
 UseCache = Annotated[
     bool,
     Field(description="Use the SQLite embedding cache for real embedding models."),
@@ -137,17 +158,29 @@ def register_tools(mcp: object) -> None:
 
     @mcp.tool()
     def preview_chunks(
-        text: str,
         strategy_name: str,
+        text: Annotated[
+            str | None, Field(description="Inline text to chunk (exactly one of text / url).")
+        ] = None,
         config: dict | None = None,
         content_type: Annotated[
             str, Field(description="Content type of `text` (e.g. markdown, text, code).")
         ] = "markdown",
+        url: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "http(s) URL to fetch and chunk instead of `text` (exactly one of text / "
+                    "url). Needs CHUNK_TUNER_ALLOW_URLS=1 on the server; uses the fetched "
+                    "document's detected content type; CHUNKTUNER_MAX_PREVIEW_CHARS applies."
+                )
+            ),
+        ] = None,
     ) -> list[dict]:
-        """Chunk inline text with one strategy + params (no embeddings)."""
+        """Chunk inline text, or one URL when CHUNK_TUNER_ALLOW_URLS=1, with one strategy."""
         t0 = time.perf_counter()
         try:
-            out = preview_chunks_impl(text, strategy_name, config or {}, content_type)
+            out = preview_chunks_impl(text, strategy_name, config or {}, content_type, url=url)
             _log_tool("preview_chunks", t0, True)
             return out
         except Exception:
@@ -156,7 +189,7 @@ def register_tools(mcp: object) -> None:
 
     @mcp.tool()
     def evaluate_chunking(
-        path: str,
+        path: CorpusPath,
         use_case: str = "rag_qa",
         content_type: str | None = None,
         strategies: list[str] | None = None,
@@ -172,12 +205,15 @@ def register_tools(mcp: object) -> None:
         embedding_mode: EmbeddingModeArg = "independent",
         use_cache: UseCache = True,
         generation_metrics: GenerationMetrics = False,
+        repo: RepoArg = False,
     ) -> dict:
         """Dry-run cost estimate or full evaluation (``DummyEmbeddingFunction`` if no model).
 
         ``content_type`` restricts strategies to those supporting it. Documents some selected
         strategy cannot chunk (e.g. code with text strategies) are skipped. The response includes
         a ``warnings`` list (e.g. skipped documents, or the trivial placeholder dataset is used).
+        ``path`` may be an http(s) URL when the server sets CHUNK_TUNER_ALLOW_URLS=1; ``repo``
+        walks a code repository directory.
         """
         t0 = time.perf_counter()
         with _eval_sem:
@@ -199,6 +235,7 @@ def register_tools(mcp: object) -> None:
                     embedding_mode=embedding_mode,
                     use_cache=use_cache,
                     generation_metrics=generation_metrics,
+                    repo=repo,
                 )
                 _log_tool("evaluate_chunking", t0, True)
                 return out
@@ -208,7 +245,7 @@ def register_tools(mcp: object) -> None:
 
     @mcp.tool()
     def recommend_config(
-        path: str,
+        path: CorpusPath,
         use_case: str = "rag_qa",
         content_type: str | None = None,
         strategies: list[str] | None = None,
@@ -223,12 +260,14 @@ def register_tools(mcp: object) -> None:
         embedding_mode: EmbeddingModeArg = "independent",
         use_cache: UseCache = True,
         generation_metrics: GenerationMetrics = False,
+        repo: RepoArg = False,
     ) -> dict:
         """Run tuner and return ranked ``Recommendation`` (uses dummy embeddings by default).
 
         Documents some selected strategy cannot chunk (e.g. code with text strategies) are
         skipped. The response adds a ``warnings`` list (e.g. skipped documents, or the trivial
-        placeholder dataset is used).
+        placeholder dataset is used). ``path`` may be an http(s) URL when the server sets
+        CHUNK_TUNER_ALLOW_URLS=1; ``repo`` walks a code repository directory.
         """
         t0 = time.perf_counter()
         with _eval_sem:
@@ -249,6 +288,7 @@ def register_tools(mcp: object) -> None:
                     embedding_mode=embedding_mode,
                     use_cache=use_cache,
                     generation_metrics=generation_metrics,
+                    repo=repo,
                 )
                 _log_tool("recommend_config", t0, True)
                 return out

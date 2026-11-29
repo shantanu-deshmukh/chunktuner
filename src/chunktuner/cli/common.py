@@ -2,10 +2,11 @@
 
 import json
 import logging
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 import typer
 import yaml
@@ -20,6 +21,7 @@ from chunktuner.config import (
     WorkspaceConfig,
     load_workspace_config,
 )
+from chunktuner.ingestion.url_ingestor import URLIngestor, is_url
 from chunktuner.models import Document, EmbeddingMode
 
 console = Console()
@@ -618,10 +620,8 @@ def registry_for(
     )
 
 
-def file_ingestor(root: Path, ws: WorkspaceConfig) -> Any:
-    """`FileIngestor` for ``root`` applying the yaml ``strip_patterns`` (validated)."""
-    from chunktuner.ingestion.file_ingestor import FileIngestor
-
+def strip_patterns_for(ws: WorkspaceConfig) -> list[str]:
+    """The yaml ``strip_patterns``; exit 2 on an invalid regex."""
     patterns = list(ws.strip_patterns or [])
     for pat in patterns:
         try:
@@ -633,7 +633,14 @@ def file_ingestor(root: Path, ws: WorkspaceConfig) -> Any:
                 err=True,
             )
             raise typer.Exit(code=2) from None
-    return FileIngestor(root=root, strip_patterns=patterns)
+    return patterns
+
+
+def file_ingestor(root: Path, ws: WorkspaceConfig) -> Any:
+    """`FileIngestor` for ``root`` applying the yaml ``strip_patterns`` (validated)."""
+    from chunktuner.ingestion.file_ingestor import FileIngestor
+
+    return FileIngestor(root=root, strip_patterns=strip_patterns_for(ws))
 
 
 def ingest_corpus(path: Path, ws: WorkspaceConfig) -> tuple[list[Document], Path]:
@@ -642,6 +649,86 @@ def ingest_corpus(path: Path, ws: WorkspaceConfig) -> tuple[list[Document], Path
     fi = file_ingestor(root, ws)
     docs = fi.ingest_path(path) if path.is_file() else fi.ingest_dir(path)
     return docs, root
+
+
+PATH_OR_URL_HELP = "File, directory or http(s) URL"
+REPO_HELP = (
+    "Treat a local directory as a code repository (skips node_modules, .git, build dirs, *.min.js)"
+)
+
+
+def _validate_path_or_url(ctx: typer.Context, param: typer.CallbackParam, value: str) -> str:
+    """Leave http(s) URLs alone; otherwise the ``Path(exists=True)`` check, same message."""
+    if value is None or ctx.resilient_parsing or is_url(value):
+        return value
+    # typer.BadParameter, not click's: typer>=0.29 vendors click, so a BadParameter from the
+    # standalone click package would escape as a traceback. The wording matches what
+    # ``Path(exists=True)`` prints with the installed typer: "Path" with standalone click,
+    # "path" with typer's vendored click (0.29+).
+    if not os.path.exists(value):
+        vendored = typer.BadParameter.__module__.startswith("typer.")
+        label = "path" if vendored else "Path"
+        raise typer.BadParameter(f"{label} {value!r} does not exist.")
+    return value
+
+
+def path_or_url_argument(help: str = PATH_OR_URL_HELP) -> Any:
+    """Corpus argument: an existing local path (same error as ``exists=True``) or a URL."""
+    return typer.Argument(..., help=help, callback=_validate_path_or_url)
+
+
+def repo_option() -> Any:
+    return typer.Option(False, "--repo", help=REPO_HELP)
+
+
+def _fail(msg: str, code: int) -> NoReturn:
+    typer.secho(f"Error: {msg}", fg=typer.colors.RED, err=True)
+    raise typer.Exit(code=code)
+
+
+def check_repo_target(target: str, repo: bool) -> None:
+    """Exit 2 when ``--repo`` is given a URL or anything but a local directory."""
+    if not repo:
+        return
+    if is_url(target):
+        _fail("--repo takes a local directory; clone the repository first.", 2)
+    if not Path(target).is_dir():
+        _fail(f"--repo takes a local directory; {target} is not a directory.", 2)
+
+
+def fetch_url(url: str, ws: WorkspaceConfig) -> Document:
+    """Fetch ``url`` through the SSRF guard (always on); exit 1 on any fetch error."""
+    ingestor = URLIngestor(strip_patterns=strip_patterns_for(ws))
+    try:
+        return ingestor.ingest_url(url)
+    except (ValueError, ImportError) as exc:  # URLGuardError is a ValueError
+        _fail(f"could not fetch {url}: {exc}", 1)
+
+
+def ingest_repo(path: Path, ws: WorkspaceConfig) -> list[Document]:
+    """`RepoIngestor` docs for the local directory ``path`` (yaml ``strip_patterns``)."""
+    from chunktuner.ingestion.repo_ingestor import RepoIngestor
+
+    return RepoIngestor(strip_patterns=strip_patterns_for(ws)).ingest_repo(path)
+
+
+def ingest_target(
+    target: str, ws: WorkspaceConfig, *, repo: bool = False
+) -> tuple[list[Document], Path, Path | str]:
+    """Ingest a CLI corpus argument; returns ``(docs, root, label)``.
+
+    An http(s) URL is fetched into one document (root: the current directory, used only for
+    dataset paths); ``repo`` walks a local directory with `RepoIngestor`; anything else goes
+    through `ingest_corpus` unchanged. ``label`` is how messages name the corpus.
+    """
+    check_repo_target(target, repo)
+    if is_url(target):
+        return [fetch_url(target, ws)], Path.cwd(), target
+    path = Path(target)
+    if repo:
+        return ingest_repo(path, ws), path.resolve(), path
+    docs, root = ingest_corpus(path, ws)
+    return docs, root, path
 
 
 def check_strategy_names(names: list[str], registry: StrategyRegistry) -> None:
@@ -704,7 +791,7 @@ def filter_supported_docs(
 
 
 def select_supported_docs(
-    docs: list[Document], names: list[str], registry: StrategyRegistry, path: Path
+    docs: list[Document], names: list[str], registry: StrategyRegistry, path: Path | str
 ) -> list[Document]:
     """CLI wrapper of `filter_supported_docs`: warn on skips, exit 1 if nothing remains."""
     if not docs:

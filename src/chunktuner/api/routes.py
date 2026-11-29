@@ -17,10 +17,11 @@ router = APIRouter()
 
 
 class PreviewChunksBody(BaseModel):
-    text: str = Field(..., max_length=DEFAULT_MAX_PREVIEW_CHARS)
+    text: str | None = Field(None, max_length=DEFAULT_MAX_PREVIEW_CHARS)
     strategy_name: str
     config: dict[str, Any] = Field(default_factory=dict)
     content_type: str = "markdown"
+    url: str | None = None
 
 
 class EvaluateBody(BaseModel):
@@ -40,6 +41,7 @@ class EvaluateBody(BaseModel):
     embedding_mode: Literal["independent", "contextualized"] = "independent"
     use_cache: bool = True
     generation_metrics: bool = False
+    repo: bool = False
 
 
 class RecommendConfigBody(BaseModel):
@@ -58,6 +60,7 @@ class RecommendConfigBody(BaseModel):
     embedding_mode: Literal["independent", "contextualized"] = "independent"
     use_cache: bool = True
     generation_metrics: bool = False
+    repo: bool = False
 
 
 @router.get("/health")
@@ -73,7 +76,9 @@ def list_strategies(content_type: str | None = None) -> list[dict]:
 @router.post("/preview_chunks")
 def preview_chunks(body: PreviewChunksBody) -> list[dict]:
     try:
-        return preview_chunks_impl(body.text, body.strategy_name, body.config, body.content_type)
+        return preview_chunks_impl(
+            body.text, body.strategy_name, body.config, body.content_type, url=body.url
+        )
     except (KeyError, ValueError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -98,6 +103,7 @@ def evaluate_chunking(body: EvaluateBody) -> dict:
             embedding_mode=body.embedding_mode,
             use_cache=body.use_cache,
             generation_metrics=body.generation_metrics,
+            repo=body.repo,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -122,6 +128,7 @@ def recommend_config(body: RecommendConfigBody) -> dict:
             embedding_mode=body.embedding_mode,
             use_cache=body.use_cache,
             generation_metrics=body.generation_metrics,
+            repo=body.repo,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

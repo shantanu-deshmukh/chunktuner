@@ -255,3 +255,64 @@ def test_evaluate_chunking_dry_run_generation_cost(
     body = r.json()
     assert body["generation_llm_calls"] > 0
     assert body["generation_model"]
+
+
+def _no_fetch(self: object, url: str, *, timeout: float = 30.0) -> object:
+    raise AssertionError("URLIngestor.ingest_url must not be called when URLs are disabled")
+
+
+def test_url_inputs_400_when_gate_off(
+    client: tuple[TestClient, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.mcp import service
+
+    c, *_ = client
+    monkeypatch.delenv("CHUNK_TUNER_ALLOW_URLS", raising=False)
+    monkeypatch.setattr(service.URLIngestor, "ingest_url", _no_fetch)
+    url = "https://example.com/a.md"
+    for route, body in (
+        ("/evaluate_chunking", {"path": url, "dry_run": True}),
+        ("/recommend_config", {"path": url, "strategies": ["fixed_tokens"]}),
+        ("/preview_chunks", {"url": url, "strategy_name": "fixed_tokens"}),
+    ):
+        r = c.post(route, json=body)
+        assert r.status_code == 400, route
+        assert "CHUNK_TUNER_ALLOW_URLS=1" in r.json()["detail"]
+
+
+def test_url_inputs_accepted_when_gate_on(
+    client: tuple[TestClient, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.mcp import service
+    from chunktuner.models import Document
+
+    def fake(self: object, url: str, *, timeout: float = 30.0) -> Document:
+        return Document(
+            id="u", content="Remote text body. " * 40, content_type="text", source_url=url
+        )
+
+    c, *_ = client
+    monkeypatch.setenv("CHUNK_TUNER_ALLOW_URLS", "1")
+    monkeypatch.setattr(service.URLIngestor, "ingest_url", fake)
+    url = "https://example.com/a.txt"
+    r = c.post("/evaluate_chunking", json={"path": url, "dry_run": True})
+    assert r.status_code == 200, r.text
+    r = c.post("/preview_chunks", json={"url": url, "strategy_name": "fixed_tokens"})
+    assert r.status_code == 200 and r.json()
+    r = c.post("/preview_chunks", json={"strategy_name": "fixed_tokens"})
+    assert r.status_code == 400
+
+
+def test_repo_flag(client: tuple[TestClient, Path, Path], tmp_path: Path) -> None:
+    c, base, corpus = client
+    (corpus / "node_modules").mkdir()
+    (corpus / "node_modules" / "v.js").write_text("function v() { return 1; }\n")
+    (corpus / "m.py").write_text("def f():\n    return 1\n" * 10)
+    r = c.post(
+        "/evaluate_chunking",
+        json={"path": str(corpus), "repo": True, "strategies": ["code_window"], "dry_run": True},
+    )
+    assert r.status_code == 200, r.text
+    r = c.post("/evaluate_chunking", json={"path": str(corpus / "a.md"), "repo": True})
+    assert r.status_code == 400
+    assert "repo takes a local directory" in r.json()["detail"]
