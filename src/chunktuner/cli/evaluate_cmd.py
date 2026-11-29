@@ -19,7 +19,10 @@ from chunktuner.cli.common import (
     check_dataset_flags,
     check_strategy_names,
     check_token_budget,
+    confirm_generation_metrics,
     embedding_mode_option,
+    generation_metrics_option,
+    generation_metrics_text,
     ingest_corpus,
     load_workspace,
     max_docs_help,
@@ -28,6 +31,7 @@ from chunktuner.cli.common import (
     resolve_embedding_mode,
     resolve_embedding_model,
     resolve_eval_dataset,
+    resolve_generation_metrics,
     resolve_retrieval,
     retrieval_mode_option,
     retrieval_scope_option,
@@ -99,6 +103,7 @@ def register(app: typer.Typer) -> None:
         reranker: str | None = reranker_option(),
         embedding_mode: str | None = embedding_mode_option(),
         no_cache: bool = typer.Option(False, "--no-cache", help=NO_CACHE_HELP),
+        generation_metrics: bool | None = generation_metrics_option(),
     ) -> None:
         """Evaluate chunking strategies (dummy embeddings by default)."""
         check_dataset_flags(dataset, generate_dataset)
@@ -121,6 +126,7 @@ def register(app: typer.Typer) -> None:
         emb_mode = resolve_embedding_mode(ws, embedding_mode, mode)
         resolved_embedding_model = resolve_embedding_model(ws, embedding_model)
         rr = build_retrieval(mode, rerank_spec, yes=yes)
+        gen_metrics = resolve_generation_metrics(ws, generation_metrics)
         cache_dir = workspace_cache_dir(ws)
 
         embed_fn = build_embedding(
@@ -163,6 +169,10 @@ def register(app: typer.Typer) -> None:
             yes=yes,
             encoding_name=tokenizer_encoding(ws),
         )
+        total_jobs = sum(len(registry.get(n).default_param_grid()) for n in names)
+        gen_metrics = confirm_generation_metrics(
+            gen_metrics, ds, llm_model=resolved_llm_model, n_configs=total_jobs, yes=yes
+        )
         scorer = ScoreCalculator(
             cast(UseCase, use_case), retrieval_scope=cast(RetrievalScope, retrieval_scope)
         )
@@ -177,9 +187,9 @@ def register(app: typer.Typer) -> None:
             retrieval_mode=cast(RetrievalMode, mode),
             reranker=rr,
             embedding_mode=cast(EmbeddingMode, emb_mode),
+            enable_generation_metrics=gen_metrics,
         )
         results = []
-        total_jobs = sum(len(registry.get(n).default_param_grid()) for n in names)
         with Progress(
             SpinnerColumn(),
             TextColumn("{task.description}"),
@@ -204,8 +214,11 @@ def register(app: typer.Typer) -> None:
             )
         else:
             for r in results:
-                typer.echo(
+                line = (
                     f"{r.strategy_name} {r.config.params} score={r.score:.4f} "
                     f"recall={r.metrics.token_recall:.3f} iou={r.metrics.token_iou:.3f}"
                 )
+                if gen_metrics:
+                    line += " " + generation_metrics_text(r.metrics)
+                typer.echo(line)
         warn_reranker_overflow(results, rr)

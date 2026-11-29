@@ -77,7 +77,7 @@ ds = trivial_dataset_for_docs(docs)
 result = ev.evaluate(strategy, cfg, docs, ds, scorer=scorer)
 ```
 
-Enable generation metrics and supply a `RagasBridge` on the evaluator when using RAGAS (see below).
+Pass `enable_generation_metrics=True` to also compute RAGAS `faithfulness` / `answer_relevancy` (see [RAGAS](#ragas-ragasbridge) below).
 
 `retrieval_mode` picks the first-stage ranking: `"dense"` (default, embedding cosine similarity), `"bm25"` (lexical BM25 over all corpus chunks with corpus-wide IDF; makes no embedding calls) or `"hybrid"` (dense and BM25 fused with reciprocal rank fusion, k = 60). `bm25` and `hybrid` need `chunktuner[bm25]`; BM25 lowercases, drops English stopwords, does not stem, and its default tokenizer drops 1-character words, so it is approximate for code and CJK text. An optional `reranker` (any object following the `Reranker` protocol in `chunktuner.models`) reorders the top `rerank_candidates` (default 20) first-stage chunks of each ranking with one `score` call per query; effective k is unchanged and token metrics use the reranked order. The defaults (dense, no reranker) leave scores unchanged.
 
@@ -160,9 +160,19 @@ with EmbeddingCache(db, inner.model) as emb_cache:
 
 ## RAGAS (`RagasBridge`)
 
-Install `chunktuner[ragas]` and compatible stack. Construct `RagasBridge(llm_client=...)` and pass it to `Evaluator(..., ragas_bridge=bridge, enable_generation_metrics=True)` so faithfulness / answer relevancy can populate when the evaluator’s generation path runs.
+Install `chunktuner[ragas]` (RAGAS 0.4). `Evaluator(..., enable_generation_metrics=True)` answers each eval query with `llm_answer_model` (default `gpt-4o-mini`) from the retrieved chunks, then scores the answers with RAGAS `faithfulness` and `answer_relevancy`, using the same model as the judge through LiteLLM (any provider; `llm_api_base` / `llm_api_key` are passed through). `answer_relevancy` embeds with the evaluator's `embedding_fn` and is `None` (with a warning) for `DummyEmbeddingFunction`; `faithfulness` still runs. No provider API key is required up front, and neither metric needs `reference_answer`. Generation metrics are skipped for the placeholder (`trivial_dataset_for_docs`) dataset, and disabled with a warning when RAGAS is not installed. They are report-only: the default score weights do not include them. `llm_client` is unused (kept for compatibility).
 
-`RagasBridge.compute` accepts parallel lists of questions, retrieved contexts, answers, and ground truths; it returns averaged scores or `None` entries when RAGAS is unavailable.
+```python
+ev = Evaluator(
+    embed,  # a real embedding function, for answer_relevancy
+    enable_generation_metrics=True,
+    llm_answer_model="<litellm-model>",
+)
+result = ev.evaluate(strategy, cfg, docs, dataset, scorer=scorer)
+result.metrics.faithfulness, result.metrics.answer_relevancy
+```
+
+To call RAGAS directly, `RagasBridge(model, *, api_base=None, api_key=None, embedding_fn=None)` builds the judge, and `compute(questions, contexts, answers, query_ids=None)` returns `{"faithfulness": ..., "answer_relevancy": ...}` (means over queries; `None` when nothing could be scored). Pass `ragas_bridge=` to `Evaluator` to use your own bridge. chunktuner sets `RAGAS_DO_NOT_TRACK=true` (RAGAS telemetry off) unless you already set it. Use `estimate_generation_metrics(n_queries, n_configs, llm_model)` from `chunktuner.eval.cost_estimator` for the expected LLM calls, tokens and USD.
 
 ---
 

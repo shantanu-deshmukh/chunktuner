@@ -340,3 +340,120 @@ def test_mcp_llm_model_reaches_agentic(corpus: Path, monkeypatch: pytest.MonkeyP
     assert calls
     assert {c["model"] for c in calls} == {"mcp/agentic-model"}
     assert {c.get("api_base") for c in calls} == {"http://mcp-llm.local"}
+
+
+def _mock_generation(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """Mock the answer LLM and RAGAS scoring (no API calls); return the completion calls."""
+    import litellm
+
+    from chunktuner.eval import ragas_bridge
+
+    calls: list[dict] = []
+
+    def fake_completion(**kwargs: object) -> SimpleNamespace:
+        calls.append(kwargs)
+        msg = SimpleNamespace(content="Apples are fruit.")
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    monkeypatch.setattr(ragas_bridge, "ragas_installed", lambda: True)
+    monkeypatch.setattr(service, "ragas_installed", lambda: True)
+    monkeypatch.setattr(
+        ragas_bridge.RagasBridge,
+        "compute",
+        lambda self, *a, **k: {"faithfulness": 0.75, "answer_relevancy": 0.5},
+    )
+    return calls
+
+
+def test_generation_metrics_reported(corpus: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _mock_generation(monkeypatch)
+    ds = _write_dataset(corpus.parent / "ds.json")
+    out = evaluate_chunking_impl(
+        str(corpus),
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        dataset_path=str(ds),
+        generation_metrics=True,
+    )
+    assert calls and calls[0]["model"] == service._MCP_LLM_MODEL
+    for r in out["results"]:
+        assert r["metrics"]["faithfulness"] == 0.75
+        assert r["metrics"]["answer_relevancy"] == 0.5
+    assert not any("generation_metrics" in w for w in out["warnings"])
+    rec = recommend_config_impl(
+        str(corpus),
+        "rag_qa",
+        strategies=["fixed_tokens"],
+        dataset_path=str(ds),
+        generation_metrics=True,
+    )
+    assert rec["best"]["metrics"]["faithfulness"] == 0.75
+
+
+def test_generation_metrics_off_by_default(corpus: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _mock_generation(monkeypatch)
+    ds = _write_dataset(corpus.parent / "ds.json")
+    out = evaluate_chunking_impl(
+        str(corpus), "rag_qa", strategies=["fixed_tokens"], dataset_path=str(ds)
+    )
+    assert not calls
+    assert all(r["metrics"]["faithfulness"] is None for r in out["results"])
+
+
+def test_generation_metrics_trivial_dataset_warns(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _mock_generation(monkeypatch)
+    out = evaluate_chunking_impl(
+        str(corpus), "rag_qa", strategies=["fixed_tokens"], generation_metrics=True
+    )
+    assert not calls
+    assert all(r["metrics"]["faithfulness"] is None for r in out["results"])
+    assert any("generation_metrics skipped" in w for w in out["warnings"])
+    rec = recommend_config_impl(
+        str(corpus), "rag_qa", strategies=["fixed_tokens"], generation_metrics=True
+    )
+    assert any("generation_metrics skipped" in w for w in rec["warnings"])
+
+
+def test_generation_metrics_without_ragas_is_value_error(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "ragas_installed", lambda: False)
+    with pytest.raises(ValueError, match=r"chunktuner\[ragas\]"):
+        evaluate_chunking_impl(str(corpus), "rag_qa", generation_metrics=True)
+    with pytest.raises(ValueError, match="ragas"):
+        evaluate_chunking_impl(str(corpus), "rag_qa", generation_metrics=True, dry_run=True)
+    with pytest.raises(ValueError, match="ragas"):
+        recommend_config_impl(str(corpus), "rag_qa", generation_metrics=True)
+    # Not requested: no ragas needed.
+    assert evaluate_chunking_impl(str(corpus), "rag_qa", dry_run=True)["strategy_configs"] > 0
+
+
+def test_dry_run_generation_metrics_cost(corpus: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from chunktuner.eval.cost_estimator import GENERATION_LLM_CALLS_PER_QUERY
+
+    monkeypatch.setattr(service, "ragas_installed", lambda: True)
+    plain = evaluate_chunking_impl(str(corpus), "rag_qa", dry_run=True)
+    assert "generation_llm_calls" not in plain
+    n_configs = plain["strategy_configs"]
+
+    ds = _write_dataset(corpus.parent / "ds.json")
+    est = evaluate_chunking_impl(
+        str(corpus), "rag_qa", dry_run=True, dataset_path=str(ds), generation_metrics=True
+    )
+    assert est["generation_model"] == service._MCP_LLM_MODEL
+    assert est["generation_llm_calls"] == 1 * n_configs * GENERATION_LLM_CALLS_PER_QUERY
+    assert est["generation_tokens"] > 0
+    assert est["generation_cost_usd"] >= 0.0
+
+    gen = evaluate_chunking_impl(
+        str(corpus), "rag_qa", dry_run=True, generate_dataset=True, generation_metrics=True
+    )
+    # Default generation budget: min(50, docs × 3 questions) = 9 queries for 3 docs.
+    assert gen["generation_llm_calls"] == 9 * n_configs * GENERATION_LLM_CALLS_PER_QUERY
+
+    trivial = evaluate_chunking_impl(str(corpus), "rag_qa", dry_run=True, generation_metrics=True)
+    assert trivial["generation_llm_calls"] == 0
+    assert any("generation_metrics skipped" in w for w in trivial["warnings"])

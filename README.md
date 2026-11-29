@@ -34,7 +34,7 @@ flowchart TD
 
 When building a RAG pipeline, how you split documents into chunks directly impacts retrieval quality. `chunktuner` automates the process of finding the optimal chunking strategy for your specific corpus, embedding model, and use case.
 
-It benchmarks strategies like fixed-token windows, recursive character splitting, semantic splitting, PDF structural chunking, and AST-based code chunking — then scores each one against retrieval metrics (token recall, MRR, NDCG) over an evaluation dataset (your own question file, LLM-generated questions, or a built-in placeholder dataset). Generation metrics (RAGAS faithfulness, answer relevancy) are optional and available only through the Python API (`Evaluator(..., enable_generation_metrics=True)` with the `ragas` extra); the CLI and MCP server report retrieval metrics only.
+It benchmarks strategies like fixed-token windows, recursive character splitting, semantic splitting, PDF structural chunking, and AST-based code chunking — then scores each one against retrieval metrics (token recall, MRR, NDCG) over an evaluation dataset (your own question file, LLM-generated questions, or a built-in placeholder dataset). Generation metrics (RAGAS faithfulness, answer relevancy) are opt-in (`--generation-metrics` with the `ragas` extra and a real dataset); they are reported next to the retrieval metrics but are not part of the default scores.
 
 The CLI and MCP server ingest local files and directories. URL and repository ingestion (`URLIngestor`, `RepoIngestor`) are available from the Python API.
 
@@ -78,6 +78,7 @@ Other evaluation flags:
 - `--embedding-mode independent|contextualized`: how chunks are embedded. `independent` (default) embeds each chunk on its own; `contextualized` embeds each chunk with its whole document: late chunking for `local:<hf-model-id>` models, otherwise a contextualized LiteLLM model such as `voyage/voyage-context-4`. Not allowed with `--retrieval-mode bm25` (exits 2).
 - `--embedding-model local:<hf-model-id>`: run a sentence-transformers embedding model on your machine (needs the `late` extra and downloads the model; no API cost, so no confirmation prompt).
 - `--no-cache`: turn off the embedding cache, which is on by default for real embedding models.
+- `--generation-metrics`: also compute RAGAS `faithfulness` and `answer_relevancy` (needs the `ragas` extra and `--dataset` or `--generate-dataset`). The configured `llm_model` answers each eval query from the retrieved chunks and judges the answers (about 6 LLM calls per query per config; `answer_relevancy` also needs a real embedding model). Report-only: not part of the default scores. Run `chunk-tune estimate ./my_docs --generation-metrics` first to see the cost. The command asks for confirmation unless you pass `--yes`.
 - `--top-k` has no effect on metrics. Retrieval depth is a 2000-token context budget divided by the average chunk size.
 
 **Python API:**
@@ -177,7 +178,7 @@ Add to your `.mcp.json`:
 }
 ```
 
-Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `recommend_config`. `evaluate_chunking` and `recommend_config` accept optional `dataset_path`, `generate_dataset`, `retrieval_scope`, `retrieval_mode`, `reranker`, `embedding_mode` and `use_cache` fields, and their responses include a `warnings` list. See [docs/mcp_setup.md](docs/mcp_setup.md).
+Tools available: `list_strategies`, `preview_chunks`, `evaluate_chunking`, `recommend_config`. `evaluate_chunking` and `recommend_config` accept optional `dataset_path`, `generate_dataset`, `retrieval_scope`, `retrieval_mode`, `reranker`, `embedding_mode`, `use_cache` and `generation_metrics` fields, and their responses include a `warnings` list. See [docs/mcp_setup.md](docs/mcp_setup.md).
 
 ---
 
@@ -207,7 +208,7 @@ uvx --from chunktuner chunk-tune …     # ephemeral CLI (no install)
 # With optional extras
 pip install "chunktuner[docling]"      # PDF/DOCX/PPTX support
 uv add "chunktuner[docling]"           # PDF/DOCX/PPTX support
-uv add "chunktuner[ragas]"             # generation metrics (Python API only)
+uv add "chunktuner[ragas]"             # generation metrics (--generation-metrics)
 uv add "chunktuner[semantic]"          # semantic chunking
 uv add "chunktuner[code]"              # AST code chunking
 uv add "chunktuner[bm25]"              # BM25 / hybrid retrieval

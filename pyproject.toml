@@ -38,7 +38,7 @@ dependencies = [
 [project.optional-dependencies]
 mcp = ["mcp[cli]>=1.27,<2"]
 docling = ["docling>=2.0"]
-ragas = ["ragas>=0.3.2,<0.4", "datasets>=2.14.7"]
+ragas = ["ragas>=0.4.4,<0.5", "datasets>=4.0.0"]
 semantic = ["semchunk>=1.0"]
 code = ["tree-sitter>=0.22", "tree-sitter-python", "tree-sitter-javascript"]
 bm25 = ["bm25s>=0.3.16,<0.4"]

@@ -118,9 +118,9 @@ For how scores are combined per use case, see [Metrics reference](metrics.md). F
 
 ### `faithfulness` / `answer_relevancy`
 
-- **Definition:** When `Evaluator(enable_generation_metrics=True)` and RAGAS dependencies are available, `RagasBridge.compute` fills these from RAGAS `faithfulness` and `answer_relevancy` over generated answers vs retrieved contexts (see `chunktuner.eval.ragas_bridge`).
-- **Range:** typically 0–1 when present
-- **Direction:** Higher is better; **`None`** if RAGAS or the LLM path is unavailable
-- **Use cases:** `rag_qa` default weights include faithfulness; a `None` value scores as 0.0.
+- **Definition:** Opt-in with `--generation-metrics` (`.autochunk.yaml`: `generation_metrics`; MCP / HTTP: `generation_metrics`; Python: `Evaluator(enable_generation_metrics=True)`), with the `ragas` extra. For each eval query, the configured LLM (`llm_model`) answers from the retrieved chunks (the same effective-k context as the token metrics); RAGAS 0.4 `Faithfulness` then measures the share of the answer's statements supported by those chunks, and `AnswerRelevancy` how well questions regenerated from the answer match the original question (embedding similarity). The same LLM, through LiteLLM, is the RAGAS judge. Neither needs `reference_answer`. Averaged over queries (see `chunktuner.eval.ragas_bridge`).
+- **Range:** 0–1 when present
+- **Direction:** Higher is better; **`None`** when generation metrics are off, skipped (placeholder dataset), or every query failed; `answer_relevancy` is also `None` with dummy embeddings (it embeds with the run's embedding model)
+- **Use cases:** Report-only: no default use-case weight includes them, so they do not change the default scores. Custom `ScoreCalculator` weights can use them (a `None` value scores as 0.0).
 
-When generation metrics are disabled or RAGAS fails, these fields stay `None` and `ScoreCalculator` scores them as 0.0 where weights apply.
+Cost: about 6 LLM calls per query per config (1 answer, 2 faithfulness, 3 answer relevancy); see `chunk-tune estimate --generation-metrics`.

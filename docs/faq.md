@@ -22,7 +22,7 @@ Frameworks ship splitters; chunktuner **benchmarks** registered strategies on yo
 
 ### Does it replace RAGAS?
 
-No. Optional RAGAS-backed fields (`faithfulness`, `answer_relevancy`) are integrated via `RagasBridge` when dependencies and `enable_generation_metrics` are available (`chunktuner.eval.ragas_bridge`, `Evaluator`). RAGAS does not replace multi-strategy search; chunktuner ranks `(strategy, params)` combinations.
+No. chunktuner uses RAGAS for the opt-in generation metrics `faithfulness` and `answer_relevancy` (`--generation-metrics`, MCP / HTTP `generation_metrics`, Python `Evaluator(enable_generation_metrics=True)`; needs the `ragas` extra), judged by your configured `llm_model`. They are report-only and do not change the default scores. RAGAS does not replace multi-strategy search; chunktuner ranks `(strategy, params)` combinations.
 
 ## Strategies
 

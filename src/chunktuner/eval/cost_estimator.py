@@ -2,7 +2,7 @@
 
 import logging
 
-from chunktuner.config import THROUGHPUT_API_TOKENS_PER_MIN
+from chunktuner.config import DEFAULT_LLM_MODEL, THROUGHPUT_API_TOKENS_PER_MIN
 from chunktuner.models import CostEstimate, Document
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,10 @@ class CostEstimator:
         llm_model: str | None = None,
         questions_per_doc: int = 3,
         max_queries: int = 50,
+        generation_metrics: bool = False,
+        generation_model: str | None = None,
+        generation_queries: int | None = None,
+        context_budget_tokens: int = 2000,
     ) -> CostEstimate:
         """Heuristic token counts × strategy configs; USD from litellm when available.
 
@@ -38,6 +42,11 @@ class CostEstimator:
         by `estimate_dataset_generation` (same sampling as ``DatasetBuilder.build_from_docs``)
         and ``llm_model`` / ``llm_dataset_tokens`` are filled in; otherwise the legacy
         per-query heuristic is used and those fields stay ``None``.
+
+        When ``generation_metrics`` is True, the ``generation_*`` fields hold the answer and
+        judge LLM calls of `estimate_generation_metrics` for ``generation_queries`` queries
+        (default: the dataset-generation budget, ``min(max_queries, docs × questions_per_doc)``)
+        × every strategy config, priced for ``generation_model`` (default ``llm_model``).
         """
         doc_tokens = _sum_doc_tokens(docs, self.encoding_name)
         n_configs = sum(len(param_grid.get(s, [{}])) for s in strategies)
@@ -69,6 +78,24 @@ class CostEstimator:
 
         wall = embed_tokens / THROUGHPUT_API_TOKENS_PER_MIN
 
+        gen: dict[str, object] = {}
+        if generation_metrics:
+            gen_model = generation_model or llm_model or DEFAULT_LLM_MODEL
+            n_q = (
+                generation_queries
+                if generation_queries is not None
+                else min(max_queries, len(docs) * questions_per_doc)
+            )
+            calls, tokens, usd = estimate_generation_metrics(
+                n_q, n_configs, gen_model, context_budget_tokens=context_budget_tokens
+            )
+            gen = {
+                "generation_model": gen_model,
+                "generation_llm_calls": calls,
+                "generation_tokens": tokens,
+                "generation_cost_usd": usd,
+            }
+
         return CostEstimate(
             total_tokens=embed_tokens,
             embedding_cost_usd=round(embed_cost, 6),
@@ -77,6 +104,7 @@ class CostEstimator:
             strategy_configs=n_configs,
             llm_model=llm_model if llm_dataset_tokens is not None else None,
             llm_dataset_tokens=llm_dataset_tokens,
+            **gen,
         )
 
 
@@ -110,6 +138,51 @@ def estimate_dataset_generation(
     in_tokens += n_docs * _DATASET_PROMPT_OVERHEAD_TOKENS
     out_tokens = n_docs * questions_per_doc * _DATASET_OUTPUT_TOKENS_PER_QUESTION
     return in_tokens + out_tokens, round(_llm_model_cost_usd(llm_model, in_tokens, out_tokens), 6)
+
+
+# Per query per strategy config: 1 answer call (``Evaluator._apply_generation_metrics``),
+# 2 RAGAS faithfulness calls (statements, then NLI verdicts against the contexts) and
+# 3 answer-relevancy calls (strictness=3). Prompt overheads are rough RAGAS template sizes.
+GENERATION_LLM_CALLS_PER_QUERY = 6
+_GEN_ANSWER_TOKENS = 150
+_GEN_QUESTION_TOKENS = 30
+_GEN_STATEMENT_PROMPT_TOKENS = 300
+_GEN_NLI_PROMPT_TOKENS = 400
+_GEN_RELEVANCY_PROMPT_TOKENS = 300
+_GEN_STATEMENTS_TOKENS = 150
+_GEN_VERDICTS_TOKENS = 200
+_GEN_RELEVANCY_OUTPUT_TOKENS = 50
+
+
+def estimate_generation_metrics(
+    n_queries: int,
+    n_configs: int,
+    llm_model: str,
+    *,
+    context_budget_tokens: int = 2000,
+) -> tuple[int, int, float]:
+    """Return ``(llm_calls, llm_tokens, usd)`` for generation metrics (no API calls).
+
+    Each query of each config costs `GENERATION_LLM_CALLS_PER_QUERY` LLM calls; the retrieved
+    context (``context_budget_tokens``) is sent twice (answer + NLI). Answer relevancy also
+    embeds 4 short texts per query with the run's embedding model (not priced here).
+    """
+    n = max(0, n_queries) * max(0, n_configs)
+    if n == 0:
+        return 0, 0, 0.0
+    ans, q = _GEN_ANSWER_TOKENS, _GEN_QUESTION_TOKENS
+    in_per_q = (
+        (context_budget_tokens + q + 20)  # answer
+        + (_GEN_STATEMENT_PROMPT_TOKENS + q + ans)  # statements
+        + (_GEN_NLI_PROMPT_TOKENS + context_budget_tokens + _GEN_STATEMENTS_TOKENS)  # NLI
+        + 3 * (_GEN_RELEVANCY_PROMPT_TOKENS + ans)  # answer relevancy
+    )
+    out_per_q = (
+        ans + _GEN_STATEMENTS_TOKENS + _GEN_VERDICTS_TOKENS + 3 * _GEN_RELEVANCY_OUTPUT_TOKENS
+    )
+    in_tokens, out_tokens = n * in_per_q, n * out_per_q
+    usd = round(_llm_model_cost_usd(llm_model, in_tokens, out_tokens), 6)
+    return n * GENERATION_LLM_CALLS_PER_QUERY, in_tokens + out_tokens, usd
 
 
 def _count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:

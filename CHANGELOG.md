@@ -53,6 +53,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module (`DummyContextualizedEmbeddingFunction`, `LateChunkingEmbeddingFunction`,
   `LiteLLMContextualizedEmbeddingFunction`). `estimate` adds a note in contextualized mode.
   The `late` extra now also covers local embeddings and late chunking.
+- Generation metrics on the CLI and MCP: `--generation-metrics/--no-generation-metrics` on
+  `evaluate`, `compare` and `recommend` (`.autochunk.yaml`: `generation_metrics`, default
+  `false`, not written by `init`; MCP `evaluate_chunking` / `recommend_config` and HTTP:
+  `generation_metrics`; Python: `Evaluator(enable_generation_metrics=True)`). They compute
+  RAGAS `faithfulness` and `answer_relevancy`: the configured `llm_model` answers each eval
+  query from the retrieved chunks and judges the answers through LiteLLM (any provider,
+  with `api_base` / `api_key`). `answer_relevancy` embeds with the run's embedding model and
+  is `None` with dummy embeddings. Report-only: not part of the default scores. Tables show
+  them only when they ran. Without the `ragas` extra the CLI exits 1 with an install hint
+  (MCP: error; HTTP: 400).
+- `estimate --generation-metrics` (or `generation_metrics: true`) estimates their LLM
+  calls (about 6 per eval query per config), tokens and USD; new `CostEstimate` fields
+  `generation_model`, `generation_llm_calls`, `generation_tokens` and
+  `generation_cost_usd` (also on the MCP `evaluate_chunking` dry run with
+  `generation_metrics: true`). `evaluate`, `compare` and `recommend` ask for confirmation
+  with that estimate unless `--yes`. New `estimate_generation_metrics()` in
+  `chunktuner.eval.cost_estimator`.
+- chunktuner sets `RAGAS_DO_NOT_TRACK=true` (RAGAS telemetry off) unless the variable is
+  already set.
 
 ### Changed
 
@@ -87,6 +106,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without `--model`).
 - An invalid `.autochunk.yaml` value now exits 2 with `Error: invalid <path>: <key>: <problem>`
   instead of a traceback.
+- The `ragas` extra is now `ragas>=0.4.4,<0.5` and `datasets>=4.0.0`. Generation metrics
+  use the RAGAS 0.4 metrics collections, judged by the configured LiteLLM model instead of
+  a default OpenAI model. RAGAS still installs `openai`, `langchain`, `langchain-openai`,
+  `instructor` and `scikit-network`; chunktuner does not use them for judging.
+- The `rag_qa` default weights no longer include `faithfulness` (was 0.10): generation
+  metrics are report-only. Default scores are unchanged (it was always `None`, scored as 0);
+  library users who enabled generation metrics will see `rag_qa` scores change. Custom
+  weights can still use `faithfulness` and `answer_relevancy`.
+- `Evaluator(enable_generation_metrics=True)` is an explicit opt-in and no longer checks for
+  provider API key environment variables (`RagasBridge.is_configured()` is removed). The
+  `llm_client` parameter is unused (kept for compatibility).
+- `RagasBridge` is now `RagasBridge(model, *, api_base=None, api_key=None, embedding_fn=None)`
+  and `compute(questions, contexts, answers, query_ids=None)` (no ground truths): generation
+  metrics no longer use the answer-span text as a reference.
+- Generation metrics are skipped with a warning for the placeholder dataset (no prompt, no
+  LLM calls; MCP: in `warnings`).
 
 ### Fixed
 

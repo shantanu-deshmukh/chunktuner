@@ -73,7 +73,8 @@ Dry-run **token, cost, and wall-time** estimates using `CostEstimator` — no AP
 | `--config` | path | none | `.autochunk.yaml` |
 | `--output-format` | choice | `table` | `table`, `json`, or `yaml` |
 | `--generate-dataset` | bool | false | Also estimate LLM eval-dataset generation (adds `llm_model` and `llm_dataset_tokens`; `llm_cost_usd` uses that model's pricing) |
-| `--llm-model` | string | none | LLM to estimate for `--generate-dataset`; default is workspace `llm_model` |
+| `--llm-model` | string | none | LLM to estimate for `--generate-dataset` and `--generation-metrics`; default is workspace `llm_model` |
+| `--generation-metrics` | bool | false (or `generation_metrics` in YAML) | Also estimate generation metrics as run by `evaluate` / `compare` / `recommend --generation-metrics`: about 6 LLM calls per eval query per config (1 answer, 2 `faithfulness`, 3 `answer_relevancy`) with a 2000-token context, for the dataset-generation query budget. Adds `generation_model`, `generation_llm_calls`, `generation_tokens` and `generation_cost_usd`, and a note that `answer_relevancy` also embeds a few short texts per query (not counted) |
 | `--retrieval-mode` | choice | `dense` (or `retrieval_mode` in YAML) | With `bm25`, embedding tokens, cost and wall time are reported as 0 and a note says no embedding calls are made |
 | `--reranker` | string | none (or `reranker` in YAML) | With a LiteLLM rerank model, adds a note estimating rerank requests (about 1 per eval query per config); they are not priced |
 | `--embedding-mode` | choice | `independent` (or `embedding_mode` in YAML) | With `contextualized`, adds a note that each document's chunks are embedded together. Exits 2 with `--retrieval-mode bm25` |
@@ -86,6 +87,9 @@ chunk-tune estimate ./docs --strategies fixed_tokens,recursive_character
 Total embedding tokens (est.): ...
 Embedding cost (USD est.): ...
 LLM dataset cost (USD est.): ...
+Generation metrics LLM calls (est.): ...   # with --generation-metrics
+Generation metrics tokens (est., <llm_model>): ...
+Generation metrics cost (USD est.): ...
 Wall time (min est.): ...
 Strategy-config combinations: ...
 ```
@@ -108,8 +112,8 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 | `--embedding-model` | string | none | If set, overrides workspace `embedding_model`. `local:<hf-model-id>` runs a sentence-transformers model locally (needs the `late` extra, downloads the model on first use; no prompt, no `max_tokens_per_run` check); any other non-empty model uses LiteLLM (prompts unless `--yes`). A bare `local` or `local:` exits 2 |
 | `--api-base` | string | none | OpenAI-compatible API base (overrides workspace / `CHUNKTUNER_API_BASE`) |
 | `--api-key` | string | none | API key for embeddings/LLM (overrides workspace / `CHUNKTUNER_API_KEY`) |
-| `--llm-model` | string | none | LiteLLM id for the `agentic` strategy and generation paths; default is workspace `llm_model` |
-| `--yes` | bool | false | Skip confirmation for real embeddings and `--generate-dataset` |
+| `--llm-model` | string | none | LiteLLM id for the `agentic` strategy, `--generate-dataset` and `--generation-metrics` (answers and RAGAS judge); default is workspace `llm_model` |
+| `--yes` | bool | false | Skip confirmation for real embeddings, `--generate-dataset` and `--generation-metrics` |
 | `--dataset` | path | none | JSON/YAML eval dataset (`queries`: `question`, `document_id`, `answer_spans`, optional `reference_answer`). `document_id` may be the file path relative to `path`, an absolute path, or the file name. Mutually exclusive with `--generate-dataset` |
 | `--generate-dataset` | bool | false | Generate questions with the resolved `--llm-model`; prompts unless `--yes`; cached under `cache_dir/datasets/` and reused for the same documents, model and settings. Run `estimate --generate-dataset` first |
 | `--retrieval-scope` | choice | `document` | `document` or `corpus`: which ranking feeds the score's rank metrics (`mrr`, `recall@1`) |
@@ -117,6 +121,7 @@ Runs the evaluator for each strategy × default param grid. Uses **dummy embeddi
 | `--reranker` | string | none (or `reranker` in YAML) | Optional second stage that reorders the top 20 first-stage chunks of each ranking per query (one rerank call per query; effective k unchanged; token metrics use the reranked order): `dummy` (free, lexical, for tests), `local` (`cross-encoder/ms-marco-MiniLM-L6-v2`) or `local:<hf-model-id>` (local cross-encoder; needs the `late` extra, downloads the model), or any other string as a LiteLLM rerank model, e.g. `cohere/rerank-english-v3.0` (paid; prompts unless `--yes`; credentials come from the provider's env vars, not `--api-base` / `--api-key`). Warns on stderr when chunks exceed the reranker's input window |
 | `--embedding-mode` | choice | `independent` (or `embedding_mode` in YAML) | `independent` embeds each chunk on its own; `contextualized` embeds each chunk with its whole document: late chunking for `local:<hf-model-id>` models (needs the `late` extra), otherwise a contextualized LiteLLM model, e.g. `voyage/voyage-context-4`. With `--retrieval-mode bm25` the command exits 2. Missing `late` extra exits 1 |
 | `--no-cache` | bool | false | Disable the SQLite embedding cache (`cache_dir/chunktuner_cache.sqlite`); dummy embeddings are never cached |
+| `--generation-metrics` / `--no-generation-metrics` | bool | off (or `generation_metrics` in YAML) | Also compute RAGAS `faithfulness` and `answer_relevancy` (report-only: not in the default scores). The resolved `--llm-model` answers each query from the retrieved chunks and judges the answers through LiteLLM (any provider; `--api-base` / `--api-key` apply), about 6 LLM calls per query per config; prompts with the estimated cost unless `--yes`. `answer_relevancy` embeds with the run's embedding model and is `n/a` with dummy embeddings. Needs `--dataset` or `--generate-dataset` (skipped with a warning on the placeholder dataset; neither metric needs `reference_answer`). Missing `ragas` extra exits 1. Run `estimate --generation-metrics` first. Table output appends `faithfulness=` / `answer_relevancy=` to each line |
 
 Without `--dataset` or `--generate-dataset`, a placeholder dataset is used (one query per document, whose answer is the first 200 characters) and a warning is printed on stderr.
 
@@ -125,6 +130,7 @@ chunk-tune evaluate ./samples --output-format json
 chunk-tune evaluate ./samples --dataset questions.yaml --retrieval-scope corpus
 chunk-tune evaluate ./samples --dataset questions.yaml --retrieval-mode hybrid --reranker local
 chunk-tune evaluate ./samples --dataset questions.yaml --embedding-model local:<hf-model-id> --embedding-mode contextualized
+chunk-tune evaluate ./samples --dataset questions.yaml --embedding-model local:<hf-model-id> --generation-metrics --llm-model <litellm-model>
 ```
 
 ```text
@@ -153,7 +159,9 @@ Full **AutoTuner** grid over strategies and default (or filtered) param grids; p
 | `--llm-model` | string | none | Same as `evaluate` |
 | `--yes` | bool | false | Skip paid-call confirmation |
 | `--no-baseline` | bool | false | Skip the baseline run (`fixed_tokens` 512/0, or `code_window` 512/0 for code) |
-| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--embedding-mode`, `--no-cache` | | | Same as `evaluate` |
+| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--embedding-mode`, `--no-cache`, `--generation-metrics` | | | Same as `evaluate` |
+
+With `--generation-metrics`, table output adds `Generation metrics (best): ...` and `(baseline)` lines; JSON / YAML include them in each result's `metrics`.
 
 ```bash
 chunk-tune recommend ./samples --no-baseline
@@ -179,7 +187,9 @@ Side-by-side comparison using the **first** default param set per strategy. Rich
 | `--api-key` | string | none | Same as `evaluate` |
 | `--llm-model` | string | none | Same as `evaluate` |
 | `--yes` | bool | false | Skip confirmation |
-| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--embedding-mode`, `--no-cache` | | | Same as `evaluate` |
+| `--dataset`, `--generate-dataset`, `--retrieval-scope`, `--retrieval-mode`, `--reranker`, `--embedding-mode`, `--no-cache`, `--generation-metrics` | | | Same as `evaluate` |
+
+With `--generation-metrics`, the table and the report add `faithfulness` and `answer_relevancy` columns.
 
 ```bash
 chunk-tune compare ./samples --strategies fixed_tokens,recursive_character --report cmp.md

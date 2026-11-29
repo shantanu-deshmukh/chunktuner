@@ -44,3 +44,26 @@ def test_high_duplication_penalised(use_case: str) -> None:
 def test_custom_weights_requires_positive_sum() -> None:
     with pytest.raises(ValueError, match="at least one positive weight"):
         ScoreCalculator("rag_qa", custom_weights={"token_recall": -1.0, "mrr": 0.0})
+
+
+def test_rag_qa_weights_exclude_generation_metrics() -> None:
+    from chunktuner.config import score_profile_weights
+
+    for use_case in ["rag_qa", "search", "summarization", "code_assist"]:
+        weights = score_profile_weights(use_case)
+        assert "faithfulness" not in weights
+        assert "answer_relevancy" not in weights
+
+
+def test_rag_qa_score_formula_without_faithfulness() -> None:
+    m = _metrics(faithfulness=None)
+    expected = (
+        0.45 * m.token_recall + 0.30 * m.mrr + 0.15 * m.token_iou - 0.10 * (m.duplication_ratio)
+    )
+    assert ScoreCalculator("rag_qa").score(m) == pytest.approx(expected)
+
+
+def test_rag_qa_score_ignores_generation_metric_values() -> None:
+    scorer = ScoreCalculator("rag_qa")
+    base = scorer.score(_metrics())
+    assert scorer.score(_metrics(faithfulness=0.1, answer_relevancy=0.9)) == pytest.approx(base)

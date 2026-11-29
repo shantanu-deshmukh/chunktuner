@@ -31,7 +31,7 @@ unset OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY AZURE_OPENAI_API_KEY \
 
 key_versions() {
   uv pip list --python "$1" 2>/dev/null \
-    | grep -Ei '^(typer|click|pydantic|litellm|mcp|semchunk|tree-sitter|ragas|datasets|numpy|bm25s) ' \
+    | grep -Ei '^(typer|click|pydantic|litellm|mcp|semchunk|tree-sitter|ragas|datasets|instructor|langchain|numpy|bm25s) ' \
     | tr -s ' ' | tr '\n' ' ' || true
   echo
 }

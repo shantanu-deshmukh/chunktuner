@@ -91,6 +91,20 @@ EmbeddingModeArg = Annotated[
         )
     ),
 ]
+GenerationMetrics = Annotated[
+    bool,
+    Field(
+        description=(
+            "Also compute RAGAS generation metrics (faithfulness, answer_relevancy): the "
+            "server's LLM (CHUNKTUNER_LLM_MODEL; may be paid) answers each eval query from the "
+            "retrieved chunks and judges the answers. Report-only: not part of the composite "
+            "score. Needs the optional 'ragas' extra. No confirmation prompt: call "
+            "evaluate_chunking with dry_run=true and generation_metrics=true first to see "
+            "generation_llm_calls / generation_cost_usd. Skipped (with a warning) for the "
+            "trivial placeholder dataset; pass dataset_path or generate_dataset=true."
+        )
+    ),
+]
 UseCache = Annotated[
     bool,
     Field(description="Use the SQLite embedding cache for real embedding models."),
@@ -157,6 +171,7 @@ def register_tools(mcp: object) -> None:
         reranker: RerankerArg = None,
         embedding_mode: EmbeddingModeArg = "independent",
         use_cache: UseCache = True,
+        generation_metrics: GenerationMetrics = False,
     ) -> dict:
         """Dry-run cost estimate or full evaluation (``DummyEmbeddingFunction`` if no model).
 
@@ -183,6 +198,7 @@ def register_tools(mcp: object) -> None:
                     reranker=reranker,
                     embedding_mode=embedding_mode,
                     use_cache=use_cache,
+                    generation_metrics=generation_metrics,
                 )
                 _log_tool("evaluate_chunking", t0, True)
                 return out
@@ -206,6 +222,7 @@ def register_tools(mcp: object) -> None:
         reranker: RerankerArg = None,
         embedding_mode: EmbeddingModeArg = "independent",
         use_cache: UseCache = True,
+        generation_metrics: GenerationMetrics = False,
     ) -> dict:
         """Run tuner and return ranked ``Recommendation`` (uses dummy embeddings by default).
 
@@ -231,6 +248,7 @@ def register_tools(mcp: object) -> None:
                     reranker=reranker,
                     embedding_mode=embedding_mode,
                     use_cache=use_cache,
+                    generation_metrics=generation_metrics,
                 )
                 _log_tool("recommend_config", t0, True)
                 return out

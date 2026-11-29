@@ -19,8 +19,11 @@ from chunktuner.cli.common import (
     check_dataset_flags,
     check_strategy_names,
     check_token_budget,
+    confirm_generation_metrics,
     embedding_mode_option,
     emit_output,
+    generation_metrics_option,
+    generation_metrics_text,
     ingest_corpus,
     load_workspace,
     max_docs_help,
@@ -29,6 +32,7 @@ from chunktuner.cli.common import (
     resolve_embedding_mode,
     resolve_embedding_model,
     resolve_eval_dataset,
+    resolve_generation_metrics,
     resolve_retrieval,
     retrieval_mode_option,
     retrieval_scope_option,
@@ -102,6 +106,7 @@ def register(app: typer.Typer) -> None:
         reranker: str | None = reranker_option(),
         embedding_mode: str | None = embedding_mode_option(),
         no_cache: bool = typer.Option(False, "--no-cache", help=NO_CACHE_HELP),
+        generation_metrics: bool | None = generation_metrics_option(),
     ) -> None:
         """Run tuner and print the best chunking configuration."""
         check_dataset_flags(dataset, generate_dataset)
@@ -124,6 +129,7 @@ def register(app: typer.Typer) -> None:
         emb_mode = resolve_embedding_mode(ws, embedding_mode, mode)
         resolved_embedding_model = resolve_embedding_model(ws, embedding_model)
         rr = build_retrieval(mode, rerank_spec, yes=yes)
+        gen_metrics = resolve_generation_metrics(ws, generation_metrics)
         cache_dir = workspace_cache_dir(ws)
 
         embed_fn = build_embedding(
@@ -180,6 +186,7 @@ def register(app: typer.Typer) -> None:
             retrieval_mode=cast(RetrievalMode, mode),
             reranker=rr,
             embedding_mode=cast(EmbeddingMode, emb_mode),
+            enable_generation_metrics=gen_metrics,
         )
         tuner = AutoTuner(registry, ev, scorer, encoding_name=tokenizer_encoding(ws))
         # Every remaining doc is supported by every strategy in ``names``; the tuner's
@@ -193,6 +200,15 @@ def register(app: typer.Typer) -> None:
             if bl_msg:
                 warn(bl_msg)
                 baseline = False
+        gen_metrics = confirm_generation_metrics(
+            gen_metrics,
+            ds,
+            llm_model=resolved_llm_model,
+            n_configs=_config_count(tuner, names, content_type, baseline=baseline),
+            yes=yes,
+        )
+        # Off for the placeholder dataset (warned above): the evaluator then stays silent.
+        ev.enable_generation_metrics = ev.enable_generation_metrics and gen_metrics
         rec = tuner.recommend(
             docs,
             cast(UseCase, use_case),
@@ -203,4 +219,21 @@ def register(app: typer.Typer) -> None:
             dataset=ds,
         )
         emit_output(rec, output_format)
+        if gen_metrics and output_format == "table":
+            typer.echo(f"Generation metrics (best): {generation_metrics_text(rec.best.metrics)}")
+            if rec.baseline is not None:
+                bl_text = generation_metrics_text(rec.baseline.metrics)
+                typer.echo(f"Generation metrics (baseline): {bl_text}")
         warn_reranker_overflow([*rec.ranked, rec.baseline], rr)
+
+
+def _config_count(tuner: AutoTuner, names: list[str], content_type: str, *, baseline: bool) -> int:
+    """Configs ``AutoTuner.recommend`` evaluates: baseline + default grids minus the baseline."""
+    bl_cfg = tuner._baseline_config(content_type) if baseline else None
+    count = 1 if bl_cfg is not None else 0
+    for name in names:
+        for params in tuner.strategies.get(name).default_param_grid():
+            if bl_cfg is not None and name == bl_cfg.name and dict(params) == bl_cfg.params:
+                continue
+            count += 1
+    return count

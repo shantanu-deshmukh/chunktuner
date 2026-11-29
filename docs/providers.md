@@ -63,4 +63,4 @@ The MCP server does not accept `api_key` in tool JSON. Configure `CHUNKTUNER_API
 
 ## RAGAS
 
-Faithfulness and answer-relevancy still go through `RagasBridge` (LangChain stack). For non-OpenAI setups, configure the underlying LangChain/OpenAI env vars separately if required; see the `RagasBridge.is_configured` docstring in `eval/ragas_bridge.py` for the known limitation.
+Generation metrics (`--generation-metrics`, `ragas` extra) use the same `llm_model` (`--llm-model`; MCP: `CHUNKTUNER_LLM_MODEL`) and `api_base` / `api_key` as the rest of chunktuner: it answers each eval query and is also the RAGAS judge, called through LiteLLM, so any LiteLLM provider works and nothing defaults to OpenAI. `answer_relevancy` embeds with the run's embedding model. RAGAS installs `openai` and LangChain packages as dependencies, but chunktuner does not use them for judging. RAGAS telemetry is turned off (`RAGAS_DO_NOT_TRACK=true`) unless you set that variable yourself.

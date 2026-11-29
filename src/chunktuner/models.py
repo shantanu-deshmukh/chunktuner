@@ -184,6 +184,11 @@ class CostEstimate(BaseModel):
     # Set only when an LLM-generated eval dataset is estimated explicitly (``llm_model`` given).
     llm_model: str | None = None
     llm_dataset_tokens: int | None = None
+    # Set only when generation metrics are estimated (answer generation + RAGAS judge calls).
+    generation_model: str | None = None
+    generation_llm_calls: int | None = None
+    generation_tokens: int | None = None
+    generation_cost_usd: float | None = None
 
 
 class EmbeddingFunction(Protocol):

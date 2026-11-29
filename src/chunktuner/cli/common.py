@@ -95,6 +95,14 @@ GENERATE_DATASET_HELP = (
     "local). Run `chunk-tune estimate --generate-dataset` first. Prompts unless --yes; the "
     "result is cached under cache_dir and reused on re-runs."
 )
+GENERATION_METRICS_HELP = (
+    "Also compute RAGAS faithfulness and answer_relevancy (report-only, not in the score; "
+    "default: generation_metrics in .autochunk.yaml, else off). Needs the 'ragas' extra, a "
+    "real dataset (--dataset / --generate-dataset) and calls the configured LLM "
+    "(--llm-model / llm_model; paid unless local) for answers and judging; answer_relevancy "
+    "also needs a real --embedding-model. Run `chunk-tune estimate --generation-metrics` "
+    "first. Prompts unless --yes."
+)
 RETRIEVAL_SCOPE_HELP = (
     "Which ranking feeds score's rank metrics (mrr / recall@1): 'document' ranks only the "
     "gold document's chunks; 'corpus' ranks all chunks of all documents."
@@ -326,6 +334,89 @@ def warn_reranker_overflow(results: list[Any], reranker: Any) -> None:
         f"{worst:.0%} {scope} exceed the reranker's input window "
         f"({reranker.max_input_tokens} tokens, estimated with tiktoken); they are truncated "
         "by the reranker."
+    )
+
+
+def generation_metrics_option() -> Any:
+    return typer.Option(
+        None,
+        "--generation-metrics/--no-generation-metrics",
+        help=GENERATION_METRICS_HELP,
+    )
+
+
+# Evaluator's default ``context_budget_tokens`` (the CLI does not change it).
+GENERATION_CONTEXT_BUDGET_TOKENS = 2000
+
+
+def resolve_generation_metrics(ws: WorkspaceConfig, flag: bool | None) -> bool:
+    """Generation metrics on/off: flag > yaml key > off. Exits 1 if RAGAS is not installed.
+
+    Like a reranker or embedding model whose optional extra is missing, an explicitly
+    requested feature fails fast with the install hint instead of silently running without.
+    """
+    from chunktuner.eval.ragas_bridge import ragas_installed
+
+    enabled = bool(ws_setting(ws, "generation_metrics", flag, False))
+    if enabled and not ragas_installed():
+        typer.secho(
+            "Error: generation metrics need RAGAS, which is not installed. "
+            "Install: uv add 'chunktuner[ragas]'",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    return enabled
+
+
+def confirm_generation_metrics(
+    enabled: bool,
+    dataset: Any,
+    *,
+    llm_model: str,
+    n_configs: int,
+    yes: bool,
+    context_budget_tokens: int = GENERATION_CONTEXT_BUDGET_TOKENS,
+) -> bool:
+    """Return whether generation metrics actually run for ``dataset``.
+
+    The placeholder (trivial) dataset has no real questions: warn and run without them (no
+    prompt). Otherwise ask for confirmation with the LLM cost estimate unless ``yes``.
+    """
+    from chunktuner.eval.cost_estimator import estimate_generation_metrics
+    from chunktuner.eval.trivial_dataset import is_trivial
+
+    if not enabled:
+        return False
+    if is_trivial(dataset):
+        warn(
+            "Generation metrics skipped: the placeholder dataset has no real questions; "
+            "pass --dataset FILE or --generate-dataset."
+        )
+        return False
+    if not yes:
+        n_queries = len(dataset.queries)
+        calls, tokens, usd = estimate_generation_metrics(
+            n_queries, n_configs, llm_model, context_budget_tokens=context_budget_tokens
+        )
+        typer.confirm(
+            f"Generation metrics call LLM {llm_model!r} for {n_queries} queries x "
+            f"{n_configs} configs (~{calls} calls, ~{tokens} tokens, ~${usd:.4f} est.; "
+            f"{context_budget_tokens}-token context per query). Continue?",
+            default=False,
+            abort=True,
+        )
+    return True
+
+
+def generation_metrics_text(metrics: Any) -> str:
+    """``faithfulness=0.900 answer_relevancy=n/a`` for table output."""
+
+    def fmt(v: float | None) -> str:
+        return "n/a" if v is None else f"{v:.3f}"
+
+    return (
+        f"faithfulness={fmt(metrics.faithfulness)} answer_relevancy={fmt(metrics.answer_relevancy)}"
     )
 
 

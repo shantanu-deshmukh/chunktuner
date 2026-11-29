@@ -8,7 +8,7 @@ Created in the **current directory** by `chunk-tune init`. Merged at runtime wit
 |-------|------|---------|-------------|
 | `version` | int | `1` | Schema version |
 | `embedding_model` | string or omitted | *(none)* | If non-empty, CLI `recommend` / `evaluate` / `compare` use that model: `local:<hf-model-id>` runs a sentence-transformers model locally (needs the `late` extra, downloads the model; no confirmation, no `max_tokens_per_run` check, `estimate` reports $0), any other string uses LiteLLM when you confirm (or pass `--yes`). A bare `local` or `local:` is invalid; resolution order is **`--embedding-model` CLI flag, else this field**. `chunk-tune init` writes `null` (dummy embeddings) unless you pass `-m/--model` |
-| `llm_model` | string | `gpt-4o-mini` | Default LLM id for LiteLLM (agentic, generation metrics, dataset builders) |
+| `llm_model` | string | `gpt-4o-mini` | Default LLM id for LiteLLM (agentic, generation metrics answers and RAGAS judge, dataset builders) |
 | `api_base` | string or null | `null` | Optional OpenAI-compatible base URL (LM Studio, Ollama, Azure, vLLM) |
 | `api_key` | string or null | `null` | Optional explicit API key; prefer `CHUNKTUNER_API_KEY` in environments where YAML should stay secret-free |
 | `use_case` | string | `rag_qa` | Default scoring profile for `evaluate` / `compare` / `recommend` when `--use-case` is not passed |
@@ -22,6 +22,7 @@ Created in the **current directory** by `chunk-tune init`. Merged at runtime wit
 | `retrieval_mode` | string | `dense` | First-stage retrieval for `evaluate` / `compare` / `recommend` / `estimate` when `--retrieval-mode` is not passed: `dense`, `bm25` (no embedding calls; skips the `max_tokens_per_run` check) or `hybrid`. `bm25` and `hybrid` need the `bm25` extra |
 | `reranker` | string or null | `null` | Reranker spec used when `--reranker` is not passed: `dummy`, `local`, `local:<hf-model-id>` or a LiteLLM rerank model string (paid; key from the provider's env vars). `null` means no reranking |
 | `embedding_mode` | string | `independent` | Embedding mode used when `--embedding-mode` is not passed: `independent` (each chunk embedded on its own) or `contextualized` (each chunk embedded with its whole document: late chunking for `local:<hf-model-id>` models, otherwise a contextualized LiteLLM model such as `voyage/voyage-context-4`). `contextualized` with `retrieval_mode: bm25` exits 2 |
+| `generation_metrics` | bool | `false` | Generation metrics used when `--generation-metrics` / `--no-generation-metrics` is not passed (also by `estimate`). `true` makes `evaluate` / `compare` / `recommend` compute RAGAS `faithfulness` and `answer_relevancy` with `llm_model` (needs the `ragas` extra and a real dataset; report-only, not in the default scores; prompts unless `--yes`). `chunk-tune init` does not write it |
 
 `analyze`, `preview`, `estimate`, `evaluate`, `recommend`, `compare` and `cache` accept `--config /path/to/.autochunk.yaml` to point elsewhere.
 
@@ -45,6 +46,7 @@ An `.autochunk.yaml` with an invalid value (for example an unknown `retrieval_mo
 | `CHUNKTUNER_SKIP_OFFSET_VALIDATION` | Set to `1` to skip chunk offset validation (debugging only) |
 | `OPENAI_API_KEY` / `GEMINI_API_KEY` / other provider keys | Passed through **LiteLLM** for real embeddings and LLM calls |
 | `LITELLM_LOG` | LiteLLM logging verbosity |
+| `RAGAS_DO_NOT_TRACK` | RAGAS usage telemetry; chunktuner sets it to `true` (telemetry off) when generation metrics are used, unless you already set it |
 
 Logging for the library itself uses the standard `logging` module; configure handlers in your app. In CLI commands, the `log_level` field in YAML sets the level of the `chunktuner` loggers (output on stderr); the MCP server ignores it.
 

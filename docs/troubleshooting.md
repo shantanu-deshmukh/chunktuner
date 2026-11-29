@@ -8,7 +8,7 @@ Install the matching optional extra (see `pyproject.toml` `[project.optional-dep
 |----------------------|---------|
 | `semchunk` (semantic / markdown strategies) | `uv add "chunktuner[semantic]"` or `pip install 'chunktuner[semantic]'` |
 | `docling` (PDF/DOCX/PPTX ingestion in `FileIngestor`) | `uv add "chunktuner[docling]"` |
-| `ragas` / `datasets` when enabling RAGAS metrics | `uv add "chunktuner[ragas]"` |
+| `generation metrics need RAGAS, which is not installed` with `--generation-metrics` (exit 1; MCP: error, HTTP: 400) | `uv add "chunktuner[ragas]"` |
 | `tree_sitter` / grammar packages for `code_ast` | `uv add "chunktuner[code]"` |
 | `mcp` when running `chunk-tune-mcp` | `uv add "chunktuner[mcp]"` or `uv sync --extra mcp` |
 | `bm25s` when using `--retrieval-mode bm25` or `hybrid` | `uv add "chunktuner[bm25]"` |
@@ -22,6 +22,10 @@ LiteLLM reads provider keys from standard environment variables (see [LiteLLM pr
 ## `... is not supported for contextualized mode`
 
 With `--embedding-mode contextualized`, a `local:<hf-model-id>` model is rejected when it has no fast tokenizer, reports no `max_seq_length`, or adds prompt or chat-template tokens (its token embeddings no longer line up with the document text). Use another sentence-transformers model, preferably a long-context mean-pooling one, or `--embedding-mode independent`. Any other model string is sent to LiteLLM as nested lists of chunks per document, so it must be a contextualized embedding model such as `voyage/voyage-context-4`; regular embedding models fail at the provider. `--embedding-mode contextualized` with `--retrieval-mode bm25` exits 2: use `dense` or `hybrid`.
+
+## `faithfulness` / `answer_relevancy` are `n/a` or missing
+
+Generation metrics run only with `--generation-metrics` (or `generation_metrics: true` in `.autochunk.yaml`) and a real dataset: with the placeholder dataset they are skipped with a warning (`--dataset FILE` or `--generate-dataset`). `answer_relevancy` embeds with the run's embedding model, so with dummy embeddings it is `n/a` (a warning says so) while `faithfulness` still runs. A query whose answer or judge LLM call fails is left out with a warning; when every query fails, the metric is `n/a`. Check that `--llm-model` (or `llm_model`) is a LiteLLM model id your credentials can call.
 
 ## MCP server not visible in your host
 

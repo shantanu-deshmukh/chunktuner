@@ -39,6 +39,7 @@ class EvaluateBody(BaseModel):
     reranker: str | None = None
     embedding_mode: Literal["independent", "contextualized"] = "independent"
     use_cache: bool = True
+    generation_metrics: bool = False
 
 
 class RecommendConfigBody(BaseModel):
@@ -56,6 +57,7 @@ class RecommendConfigBody(BaseModel):
     reranker: str | None = None
     embedding_mode: Literal["independent", "contextualized"] = "independent"
     use_cache: bool = True
+    generation_metrics: bool = False
 
 
 @router.get("/health")
@@ -95,6 +97,7 @@ def evaluate_chunking(body: EvaluateBody) -> dict:
             reranker=body.reranker,
             embedding_mode=body.embedding_mode,
             use_cache=body.use_cache,
+            generation_metrics=body.generation_metrics,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -118,6 +121,7 @@ def recommend_config(body: RecommendConfigBody) -> dict:
             reranker=body.reranker,
             embedding_mode=body.embedding_mode,
             use_cache=body.use_cache,
+            generation_metrics=body.generation_metrics,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

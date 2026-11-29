@@ -6,6 +6,7 @@ import typer
 
 from chunktuner.cli.common import (
     CONFIG_HELP,
+    GENERATION_CONTEXT_BUDGET_TOKENS,
     USE_CASE_HELP,
     check_strategy_names,
     embedding_mode_option,
@@ -55,7 +56,18 @@ def register(app: typer.Typer) -> None:
             ),
         ),
         llm_model: str | None = typer.Option(
-            None, "--llm-model", help="LLM for dataset generation; default: workspace llm_model."
+            None,
+            "--llm-model",
+            help="LLM for dataset generation / generation metrics; default: workspace llm_model.",
+        ),
+        generation_metrics: bool = typer.Option(
+            False,
+            "--generation-metrics",
+            help=(
+                "Estimate RAGAS generation metrics (as run by --generation-metrics on "
+                "evaluate/compare/recommend; default: generation_metrics in .autochunk.yaml) "
+                "with the configured LLM model, for the dataset-generation query budget."
+            ),
         ),
         retrieval_mode: str | None = retrieval_mode_option(),
         reranker: str | None = reranker_option(),
@@ -68,6 +80,11 @@ def register(app: typer.Typer) -> None:
         validate_output_format(output_format)
         ws = load_workspace(config)
         max_docs = ws_setting(ws, "max_docs", max_docs, 100)
+        # A plain bool flag: only an explicit --generation-metrics overrides the yaml key.
+        gen_metrics = bool(
+            ws_setting(ws, "generation_metrics", True if generation_metrics else None, False)
+        )
+        resolved_llm_model = llm_model or ws.llm_model
         registry = registry_for(ws)
         names = [s.strip() for s in strategies.split(",") if s.strip()]
         check_strategy_names(names, registry)
@@ -86,7 +103,10 @@ def register(app: typer.Typer) -> None:
             param_grid,
             ws.embedding_model or DEFAULT_EMBEDDING_MODEL,
             generate_dataset=True,
-            llm_model=(llm_model or ws.llm_model) if generate_dataset else None,
+            llm_model=resolved_llm_model if generate_dataset else None,
+            generation_metrics=gen_metrics,
+            generation_model=resolved_llm_model if gen_metrics else None,
+            context_budget_tokens=GENERATION_CONTEXT_BUDGET_TOKENS,
         )
         notes: list[str] = []
         if mode == "bm25":
@@ -116,6 +136,12 @@ def register(app: typer.Typer) -> None:
                 f"(top {RERANK_CANDIDATES} per document plus top {RERANK_CANDIDATES} corpus-wide) "
                 "(no price: LiteLLM has no rerank pricing table)."
             )
+        if gen_metrics:
+            notes.append(
+                "Generation metrics: per eval query per config, 1 answer + RAGAS judge LLM calls "
+                f"({GENERATION_CONTEXT_BUDGET_TOKENS}-token context); answer_relevancy also "
+                "embeds ~4 short texts per query with the embedding model (not counted above)."
+            )
         if output_format == "json":
             typer.echo(est.model_dump_json(indent=2, exclude_none=True))
         elif output_format == "yaml":
@@ -128,6 +154,13 @@ def register(app: typer.Typer) -> None:
             typer.echo(f"LLM dataset cost (USD est.): {est.llm_cost_usd}")
             if est.llm_dataset_tokens is not None:
                 typer.echo(f"LLM dataset tokens (est., {est.llm_model}): {est.llm_dataset_tokens}")
+            if est.generation_llm_calls is not None:
+                typer.echo(f"Generation metrics LLM calls (est.): {est.generation_llm_calls}")
+                typer.echo(
+                    f"Generation metrics tokens (est., {est.generation_model}): "
+                    f"{est.generation_tokens}"
+                )
+                typer.echo(f"Generation metrics cost (USD est.): {est.generation_cost_usd}")
             typer.echo(f"Wall time (min est.): {est.estimated_wall_time_min}")
             typer.echo(f"Strategy-config combinations: {est.strategy_configs}")
         for note in notes:

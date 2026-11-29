@@ -21,7 +21,9 @@ from chunktuner.cli.common import (
     check_dataset_flags,
     check_strategy_names,
     check_token_budget,
+    confirm_generation_metrics,
     embedding_mode_option,
+    generation_metrics_option,
     ingest_corpus,
     load_workspace,
     max_docs_help,
@@ -30,6 +32,7 @@ from chunktuner.cli.common import (
     resolve_embedding_mode,
     resolve_embedding_model,
     resolve_eval_dataset,
+    resolve_generation_metrics,
     resolve_retrieval,
     retrieval_mode_option,
     retrieval_scope_option,
@@ -75,6 +78,7 @@ def register(app: typer.Typer) -> None:
         reranker: str | None = reranker_option(),
         embedding_mode: str | None = embedding_mode_option(),
         no_cache: bool = typer.Option(False, "--no-cache", help=NO_CACHE_HELP),
+        generation_metrics: bool | None = generation_metrics_option(),
     ) -> None:
         """Compare a small set of strategies on the same corpus."""
         check_dataset_flags(dataset, generate_dataset)
@@ -100,6 +104,7 @@ def register(app: typer.Typer) -> None:
         emb_mode = resolve_embedding_mode(ws, embedding_mode, mode)
         resolved_embedding_model = resolve_embedding_model(ws, embedding_model)
         rr = build_retrieval(mode, rerank_spec, yes=yes)
+        gen_metrics = resolve_generation_metrics(ws, generation_metrics)
         cache_dir = workspace_cache_dir(ws)
 
         embed = build_embedding(
@@ -135,6 +140,9 @@ def register(app: typer.Typer) -> None:
             yes=yes,
             encoding_name=tokenizer_encoding(ws),
         )
+        gen_metrics = confirm_generation_metrics(
+            gen_metrics, ds, llm_model=resolved_llm_model, n_configs=len(names), yes=yes
+        )
         scorer = ScoreCalculator(
             cast(UseCase, use_case), retrieval_scope=cast(RetrievalScope, retrieval_scope)
         )
@@ -149,6 +157,7 @@ def register(app: typer.Typer) -> None:
             retrieval_mode=cast(RetrievalMode, mode),
             reranker=rr,
             embedding_mode=cast(EmbeddingMode, emb_mode),
+            enable_generation_metrics=gen_metrics,
         )
         rows = []
         results = []
@@ -164,15 +173,18 @@ def register(app: typer.Typer) -> None:
                 cfg = ChunkConfig(name=n, params=strat.default_param_grid()[0])
                 res = ev.evaluate(strat, cfg, docs, ds, scorer=scorer)
                 results.append(res)
-                rows.append(
-                    {
-                        "strategy": n,
-                        "score": round(res.score, 4),
-                        "token_recall": round(res.metrics.token_recall, 4),
-                        "mrr": round(res.metrics.mrr, 4),
-                        "params": str(cfg.params),
-                    }
-                )
+                row = {
+                    "strategy": n,
+                    "score": round(res.score, 4),
+                    "token_recall": round(res.metrics.token_recall, 4),
+                    "mrr": round(res.metrics.mrr, 4),
+                }
+                if gen_metrics:
+                    for key in ("faithfulness", "answer_relevancy"):
+                        v = getattr(res.metrics, key)
+                        row[key] = "n/a" if v is None else round(v, 4)
+                row["params"] = str(cfg.params)
+                rows.append(row)
                 progress.advance(tid)
         table = Table(title="Strategy comparison")
         for key in rows[0].keys():

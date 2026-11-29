@@ -345,3 +345,91 @@ def test_mcp_session_embedding_mode(
             assert bad_mode.isError is True
 
     asyncio.run(body())
+
+
+def test_mcp_session_generation_metrics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    import litellm
+
+    from chunktuner.eval import ragas_bridge
+    from chunktuner.mcp import service
+
+    base = tmp_path / "base"
+    corpus = base / "corpus"
+    corpus.mkdir(parents=True)
+    (corpus / "a.txt").write_text("Alpha sentence about apples. " * 40)
+    (corpus / "b.txt").write_text("Beta sentence about rivers. " * 40)
+    ds = base / "ds.json"
+    ds.write_text(
+        json.dumps(
+            {
+                "queries": [
+                    {"question": "apples?", "document_id": "a.txt", "answer_spans": [[0, 50]]}
+                ]
+            }
+        )
+    )
+    monkeypatch.setenv("CHUNK_TUNER_BASE_DIR", str(base))
+    monkeypatch.setattr(service, "mcp_cache_dir", lambda: tmp_path / "cache")
+    calls: list[dict] = []
+
+    def fake_completion(**kwargs: Any) -> SimpleNamespace:
+        calls.append(kwargs)
+        msg = SimpleNamespace(content="Apples.")
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    monkeypatch.setattr(ragas_bridge, "ragas_installed", lambda: True)
+    monkeypatch.setattr(service, "ragas_installed", lambda: True)
+    monkeypatch.setattr(
+        ragas_bridge.RagasBridge,
+        "compute",
+        lambda self, *a, **k: {"faithfulness": 0.9, "answer_relevancy": 0.8},
+    )
+
+    async def body() -> None:
+        async with create_connected_server_and_client_session(create_mcp_app()) as session:
+            listed = await session.list_tools()
+            for name in ("evaluate_chunking", "recommend_config"):
+                tool = next(t for t in listed.tools if t.name == name)
+                props = tool.inputSchema["properties"]
+                assert props["generation_metrics"]["type"] == "boolean"
+                assert props["generation_metrics"]["default"] is False
+                assert "generation_metrics" not in tool.inputSchema.get("required", [])
+                assert "ragas" in props["generation_metrics"]["description"]
+
+            args = {
+                "path": str(corpus),
+                "strategies": ["fixed_tokens"],
+                "dataset_path": str(ds),
+                "generation_metrics": True,
+                "use_cache": False,
+            }
+            est = await session.call_tool("evaluate_chunking", {**args, "dry_run": True})
+            assert est.isError is False
+            assert _tool_payload(est)["generation_llm_calls"] > 0
+            assert not calls
+
+            raw = await session.call_tool("evaluate_chunking", args)
+            assert raw.isError is False
+            out = _tool_payload(raw)
+            assert calls
+            for r in out["results"]:
+                assert r["metrics"]["faithfulness"] == 0.9
+                assert r["metrics"]["answer_relevancy"] == 0.8
+
+            rec = await session.call_tool("recommend_config", args)
+            assert rec.isError is False
+            assert _tool_payload(rec)["best"]["metrics"]["faithfulness"] == 0.9
+
+            monkeypatch.setattr(service, "ragas_installed", lambda: False)
+            missing = await session.call_tool("evaluate_chunking", args)
+            assert missing.isError is True
+            text = "".join(b.text for b in missing.content if isinstance(b, TextContent))
+            assert "chunktuner[ragas]" in text
+
+    asyncio.run(body())

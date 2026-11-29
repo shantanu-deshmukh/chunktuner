@@ -25,7 +25,9 @@ _METRICS_GUIDE = """# Eval metrics (short)
 - **token_recall / token_iou**: overlap between retrieved chunk tokens and gold answer spans.
 - **recall@k / MRR / NDCG@k**: retrieval quality vs ranked chunk list per query.
 - **duplication_ratio**: retrieved-set token overlap across chunks (wasted context).
-- **faithfulness / answer_relevancy**: optional RAGAS generation metrics when enabled.
+- **faithfulness / answer_relevancy**: opt-in RAGAS generation metrics
+  (`generation_metrics=true`; needs the `ragas` extra and a real dataset). Report-only: they
+  are not in the default score weights and do not change the composite score.
 
 Composite **score** comes from `ScoreCalculator` use-case weights (`rag_qa`, `search`, etc.).
 """

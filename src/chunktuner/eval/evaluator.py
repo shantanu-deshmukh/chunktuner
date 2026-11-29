@@ -122,8 +122,11 @@ class Evaluator:
         top_k: Stored for API compatibility only; it does **not** affect any metric. The
             number of chunks retrieved per query for token-level metrics is the effective k
             from `compute_effective_k`: ``context_budget_tokens / avg chunk tokens``.
-        enable_generation_metrics: Compute RAGAS metrics when RAGAS and a judge key exist.
-        llm_client: Optional client forwarded to `RagasBridge`.
+        enable_generation_metrics: Compute RAGAS faithfulness / answer relevancy (report-only;
+            needs the ``ragas`` extra). Answers and judge calls use ``llm_answer_model`` with
+            ``llm_api_base`` / ``llm_api_key``; answer relevancy uses ``embedding_fn`` and is
+            skipped with a dummy one. Skipped for the placeholder (trivial) dataset.
+        llm_client: Unused; kept for backwards compatibility.
         context_budget_tokens: Token budget used to derive the effective k.
         retrieval_scope: Which ranking feeds the score's ``mrr`` / ``recall_at_1`` when the
             evaluator builds its default `ScoreCalculator`. Both document-scope and
@@ -146,13 +149,9 @@ class Evaluator:
 
     @staticmethod
     def _ragas_available() -> bool:
-        try:
-            import ragas  # noqa: F401
-        except ImportError:
-            return False
-        from chunktuner.eval.ragas_bridge import RagasBridge
+        from chunktuner.eval.ragas_bridge import ragas_installed
 
-        return RagasBridge.is_configured()
+        return ragas_installed()
 
     def __init__(
         self,
@@ -205,20 +204,10 @@ class Evaluator:
         wants_generation = enable_generation_metrics
         self.enable_generation_metrics = wants_generation and self._ragas_available()
         if wants_generation and not self.enable_generation_metrics:
-            try:
-                import ragas  # noqa: F401
-            except ImportError:
-                logger.info(
-                    "Generation metrics disabled: RAGAS is not installed "
-                    "(e.g. uv add 'chunktuner[ragas]')."
-                )
-            else:
-                logger.info(
-                    "Generation metrics disabled: no API key found for RAGAS "
-                    "(set OPENAI_API_KEY, GEMINI_API_KEY, CHUNKTUNER_API_KEY, or another "
-                    "provider key RAGAS uses). Local OpenAI-compatible servers without a "
-                    "judge LLM key are skipped — use retrieval metrics only."
-                )
+            logger.warning(
+                "Generation metrics disabled: RAGAS is not installed "
+                "(e.g. uv add 'chunktuner[ragas]')."
+            )
         self.llm_client = llm_client
         self.encoding_name = encoding_name
         self._enc = tiktoken.get_encoding(encoding_name)
@@ -521,12 +510,24 @@ class Evaluator:
         import litellm
 
         from chunktuner.eval.ragas_bridge import RagasBridge
+        from chunktuner.eval.trivial_dataset import is_trivial
 
-        bridge = self.ragas_bridge or RagasBridge(self.llm_client)
+        if is_trivial(dataset):
+            logger.warning(
+                "Generation metrics skipped: the placeholder (trivial) dataset has no real "
+                "questions; pass --dataset or --generate-dataset"
+            )
+            return metrics
+        bridge = self.ragas_bridge or RagasBridge(
+            self.llm_answer_model,
+            api_base=self.llm_api_base,
+            api_key=self.llm_api_key,
+            embedding_fn=self.embedding_fn,
+        )
+        ids: list[str] = []
         qs: list[str] = []
         ctxs: list[list[str]] = []
         ans: list[str] = []
-        gts: list[str] = []
         for q in dataset.queries:
             if q.id not in topk_by_q:
                 continue
@@ -564,19 +565,15 @@ class Evaluator:
             if not answer:
                 continue
 
-            ref = q.reference_answer
-            if not ref and q.answer_spans:
-                a0, b0 = q.answer_spans[0]
-                ref = doc.content[a0:b0]
+            ids.append(q.id)
             qs.append(q.question)
             ctxs.append(ctx)
             ans.append(answer)
-            gts.append(ref or "")
 
         if not qs:
             return metrics
 
-        scores = bridge.compute(qs, ctxs, ans, gts)
+        scores = bridge.compute(qs, ctxs, ans, ids)
         updates: dict[str, float | None] = {}
         if scores.get("faithfulness") is not None:
             updates["faithfulness"] = scores["faithfulness"]

@@ -41,6 +41,7 @@ class WorkspaceConfig(BaseModel):
     retrieval_mode: RetrievalMode = "dense"
     reranker: str | None = None
     embedding_mode: EmbeddingMode = "independent"
+    generation_metrics: bool = False
 
     @field_validator("embedding_model")
     @classmethod
@@ -93,9 +94,11 @@ def score_profile_weights(use_case: str) -> dict[str, float]:
     """Default metric weights for each use-case profile.
 
     All keys must correspond to EvalMetrics fields that are already on a
-    0–1 scale (token_recall, mrr, token_iou, faithfulness, answer_relevancy,
-    duplication_ratio), plus recall_at_1, which ScoreCalculator reads from
-    recall_at_k[1].  Raw token-count fields such as avg_tokens_per_query,
+    0–1 scale (token_recall, mrr, token_iou, duplication_ratio), plus
+    recall_at_1, which ScoreCalculator reads from recall_at_k[1].
+    Generation metrics (faithfulness, answer_relevancy) are report-only: no
+    default profile weights them, but custom weights may.  Raw token-count
+    fields such as avg_tokens_per_query,
     avg_chunk_length, and chunk_length_std are available on EvalMetrics for
     inspection but are not included here.
     """
@@ -104,7 +107,6 @@ def score_profile_weights(use_case: str) -> dict[str, float]:
             "token_recall": 0.45,
             "mrr": 0.30,
             "token_iou": 0.15,
-            "faithfulness": 0.10,
             "duplication_ratio": -0.10,
         },
         "search": {

@@ -132,3 +132,66 @@ def test_avg_chunk_length_nonzero() -> None:
     evaluator = Evaluator(DummyEmbeddingFunction(), top_k=3)
     result = evaluator.evaluate(strategy, config, [doc], dataset)
     assert result.metrics.avg_chunk_length > 0
+
+
+class _AnswerResp:
+    def __init__(self, text: str) -> None:
+        msg = type("M", (), {"content": text})()
+        self.choices = [type("C", (), {"message": msg})()]
+
+
+def test_generation_metrics_skipped_for_trivial_dataset(monkeypatch) -> None:
+    """Placeholder dataset: no answer calls, bridge not called, metrics unchanged."""
+    import litellm
+
+    from chunktuner.eval.trivial_dataset import trivial_dataset_for_docs
+
+    completion = Mock(return_value=_AnswerResp("an answer"))
+    monkeypatch.setattr(litellm, "completion", completion)
+    mock_bridge = MagicMock()
+    mock_bridge.compute = Mock(return_value={"faithfulness": 1.0, "answer_relevancy": 1.0})
+
+    doc, strategy, config, _ = _simple_setup()
+    dataset = trivial_dataset_for_docs([doc])
+    plain = Evaluator(DummyEmbeddingFunction(), top_k=1).evaluate(strategy, config, [doc], dataset)
+    result = Evaluator(
+        DummyEmbeddingFunction(),
+        top_k=1,
+        enable_generation_metrics=True,
+        ragas_bridge=mock_bridge,
+    ).evaluate(strategy, config, [doc], dataset)
+
+    mock_bridge.compute.assert_not_called()
+    completion.assert_not_called()
+    assert result.metrics.faithfulness is None
+    assert result.metrics.answer_relevancy is None
+    assert result.metrics.model_dump(exclude={"embedding_latency_ms"}) == (
+        plain.metrics.model_dump(exclude={"embedding_latency_ms"})
+    )
+
+
+def test_generation_metrics_without_reference_answer(monkeypatch) -> None:
+    """No reference_answer needed: bridge gets questions, contexts, answers and query ids."""
+    import litellm
+
+    monkeypatch.setattr(litellm, "completion", Mock(return_value=_AnswerResp("  Alpha.  ")))
+    mock_bridge = MagicMock()
+    mock_bridge.compute = Mock(return_value={"faithfulness": 0.75, "answer_relevancy": None})
+
+    doc, strategy, config, dataset = _simple_setup()
+    assert all(q.reference_answer is None for q in dataset.queries)
+    result = Evaluator(
+        DummyEmbeddingFunction(),
+        top_k=1,
+        enable_generation_metrics=True,
+        ragas_bridge=mock_bridge,
+    ).evaluate(strategy, config, [doc], dataset)
+
+    mock_bridge.compute.assert_called_once()
+    qs, ctxs, ans, ids = mock_bridge.compute.call_args.args
+    assert qs == ["What is first?"]
+    assert ans == ["Alpha."]
+    assert ids == ["q1"]
+    assert len(ctxs) == 1 and ctxs[0] and all(isinstance(c, str) for c in ctxs[0])
+    assert result.metrics.faithfulness == 0.75
+    assert result.metrics.answer_relevancy is None

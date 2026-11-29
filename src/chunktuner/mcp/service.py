@@ -28,9 +28,10 @@ from chunktuner.eval.embeddings import (
     validate_embedding_model_spec,
 )
 from chunktuner.eval.evaluator import Evaluator
+from chunktuner.eval.ragas_bridge import ragas_installed
 from chunktuner.eval.rerankers import reranker_from_spec, validate_reranker_spec
 from chunktuner.eval.score_calculator import ScoreCalculator
-from chunktuner.eval.trivial_dataset import trivial_dataset_for_docs
+from chunktuner.eval.trivial_dataset import is_trivial, trivial_dataset_for_docs
 from chunktuner.ingestion.file_ingestor import FileIngestor
 from chunktuner.models import (
     ChunkConfig,
@@ -129,6 +130,26 @@ def _check_embedding_mode(embedding_mode: str, retrieval_mode: str) -> None:
             "embedding_mode 'contextualized' cannot be used with retrieval_mode 'bm25' "
             "(BM25 does not embed chunks); use retrieval_mode 'dense' or 'hybrid'"
         )
+
+
+def _check_generation_metrics(generation_metrics: bool) -> None:
+    """Generation metrics need the optional ``ragas`` extra (error instead of a silent skip)."""
+    if generation_metrics and not ragas_installed():
+        raise ValueError(
+            "generation_metrics=true needs the optional 'ragas' extra: "
+            "uv add 'chunktuner[ragas]' or pip install 'chunktuner[ragas]'"
+        )
+
+
+_GENERATION_SKIPPED_WARNING = (
+    "generation_metrics skipped: the trivial placeholder dataset has no real questions; "
+    "pass dataset_path or generate_dataset=true to compute faithfulness / answer_relevancy."
+)
+
+
+def _generation_warnings(generation_metrics: bool, ds: EvalDataset) -> list[str]:
+    """Surface the evaluator's trivial-dataset skip of generation metrics in ``warnings``."""
+    return [_GENERATION_SKIPPED_WARNING] if generation_metrics and is_trivial(ds) else []
 
 
 def _check_embedding_model(embedding_model: str | None) -> None:
@@ -255,6 +276,28 @@ def _resolve_dataset(
     ]
 
 
+def _dry_run_generation_queries(
+    generation_metrics: bool,
+    docs: list[Document],
+    root: Path,
+    dataset_file: Path | None,
+    generate_dataset: bool,
+) -> tuple[int | None, list[str]]:
+    """Query count for the generation-metrics estimate, plus warnings (no API calls).
+
+    ``dataset_path``: its query count; ``generate_dataset``: ``None`` (the estimator's default
+    generation budget); trivial dataset: 0, since the evaluator skips generation metrics.
+    """
+    if not generation_metrics:
+        return None, []
+    if dataset_file is not None:
+        ds, _warnings = load_user_dataset(dataset_file, docs, root)
+        return len(ds.queries), []
+    if generate_dataset:
+        return None, []
+    return 0, [_GENERATION_SKIPPED_WARNING]
+
+
 def preview_chunks_impl(
     text: str,
     strategy_name: str,
@@ -301,6 +344,7 @@ def evaluate_chunking_impl(
     reranker: str | None = None,
     embedding_mode: str = "independent",
     use_cache: bool = True,
+    generation_metrics: bool = False,
 ) -> dict:
     """Evaluate strategies' default grids (or estimate cost with ``dry_run``).
 
@@ -308,7 +352,8 @@ def evaluate_chunking_impl(
     (`recommend_config` uses it the same way to select strategies). ``top_k`` does not
     affect metrics (effective k = 2000-token budget / avg chunk tokens). With
     ``generate_dataset`` there is no confirmation prompt: call with ``dry_run=True`` first
-    to see the LLM cost.
+    to see the LLM cost. ``generation_metrics`` (RAGAS faithfulness / answer relevancy,
+    report-only) likewise has no prompt; the dry run reports its ``generation_*`` cost.
     """
     p = require_under_base(path)
     if not p.exists():
@@ -319,6 +364,7 @@ def evaluate_chunking_impl(
     _check_embedding_mode(embedding_mode, retrieval_mode)
     _check_embedding_model(embedding_model)
     reranker_spec = _check_reranker(reranker)
+    _check_generation_metrics(generation_metrics)
     if strategies is not None:
         _validate_strategies(strategies)
     reg = _mcp_registry()
@@ -332,14 +378,20 @@ def evaluate_chunking_impl(
                 f"Strategies for it: {sorted(allowed)}"
             )
     if dry_run:
-        docs, _root, skipped = _ingest(p, max_docs, content_type, names=names, reg=reg)
+        docs, root, skipped = _ingest(p, max_docs, content_type, names=names, reg=reg)
         grid: dict[str, list[dict]] = {n: reg.get(n).default_param_grid() for n in names}
+        gen_queries, gen_warnings = _dry_run_generation_queries(
+            generation_metrics, docs, root, dataset_file, generate_dataset
+        )
         est = CostEstimator().estimate(
             docs,
             names,
             grid,
             embedding_model or "text-embedding-3-small",
             llm_model=_MCP_LLM_MODEL if generate_dataset else None,
+            generation_metrics=generation_metrics,
+            generation_model=_MCP_LLM_MODEL,
+            generation_queries=gen_queries,
         )
         if retrieval_mode == "bm25":
             # BM25 ranks lexically: no chunk or query is embedded (same as the CLI estimate).
@@ -354,17 +406,18 @@ def evaluate_chunking_impl(
             # Local sentence-transformers models run on this machine: no embedding API cost.
             est = est.model_copy(update={"embedding_cost_usd": 0.0})
         out = est.model_dump(exclude_none=True)
-        if skipped:
-            out["warnings"] = skipped
+        if skipped or gen_warnings:
+            out["warnings"] = skipped + gen_warnings
         return out
     embed = _embedding_fn(embedding_model, use_cache, embedding_mode)
     docs, root, skipped = _ingest(p, max_docs, content_type, names=names, reg=reg)
     ds, warnings = _resolve_dataset(docs, root, dataset_file, generate_dataset)
-    warnings = skipped + warnings
+    warnings = skipped + warnings + _generation_warnings(generation_metrics, ds)
     scope = cast(RetrievalScope, retrieval_scope)
     ev = Evaluator(
         embed,
         top_k=top_k,
+        enable_generation_metrics=generation_metrics,
         llm_answer_model=_MCP_LLM_MODEL,
         llm_api_base=_MCP_API_BASE,
         llm_api_key=_MCP_API_KEY,
@@ -403,6 +456,7 @@ def recommend_config_impl(
     reranker: str | None = None,
     embedding_mode: str = "independent",
     use_cache: bool = True,
+    generation_metrics: bool = False,
 ) -> dict:
     """Run the tuner; ``generate_dataset`` has no prompt — estimate via evaluate dry_run first."""
     p = require_under_base(path)
@@ -414,6 +468,7 @@ def recommend_config_impl(
     _check_embedding_mode(embedding_mode, retrieval_mode)
     _check_embedding_model(embedding_model)
     reranker_spec = _check_reranker(reranker)
+    _check_generation_metrics(generation_metrics)
     if strategies is not None:
         _validate_strategies(strategies)
     embed = _embedding_fn(embedding_model, use_cache, embedding_mode)
@@ -425,6 +480,7 @@ def recommend_config_impl(
         Evaluator(
             embed,
             top_k=top_k,
+            enable_generation_metrics=generation_metrics,
             llm_answer_model=_MCP_LLM_MODEL,
             llm_api_base=_MCP_API_BASE,
             llm_api_key=_MCP_API_KEY,
@@ -448,7 +504,7 @@ def recommend_config_impl(
     if not docs:
         raise ValueError("No documents to tune on")
     ds, warnings = _resolve_dataset(docs, root, dataset_file, generate_dataset)
-    warnings = skipped + warnings
+    warnings = skipped + warnings + _generation_warnings(generation_metrics, ds)
     ct = content_type or docs[0].content_type
     bl_msg = baseline_unsupported(tuner, ct, docs)
     if bl_msg:

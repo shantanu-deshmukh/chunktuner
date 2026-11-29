@@ -22,7 +22,7 @@ Optional: API keys for your embedding provider (e.g. `OPENAI_API_KEY`) when you 
 | Extra | Purpose |
 |-------|---------|
 | `chunktuner[docling]` | PDF, DOCX, PPTX ingestion |
-| `chunktuner[ragas]` | Faithfulness / answer relevancy metrics (Python API only) |
+| `chunktuner[ragas]` | Faithfulness / answer relevancy metrics (`--generation-metrics`) |
 | `chunktuner[semantic]` | `semantic` strategy (semchunk) |
 | `chunktuner[code]` | Tree-sitter `code_ast` strategy |
 | `chunktuner[mcp]` | MCP server (`chunk-tune-mcp`) |

@@ -198,3 +198,60 @@ def test_contextualized_bm25_conflict(client: tuple[TestClient, Path, Path], rou
     )
     assert r.status_code == 400
     assert "bm25" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("route", ["/evaluate_chunking", "/recommend_config"])
+def test_generation_metrics_forwarded(
+    client: tuple[TestClient, Path, Path], route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.api import routes
+
+    c, _, corpus = client
+    seen: dict = {}
+
+    def fake_impl(path: str, use_case: str, **kwargs: object) -> dict:
+        seen.update(kwargs)
+        return {"ok": True}
+
+    name = route.strip("/") + "_impl"
+    monkeypatch.setattr(routes, name, fake_impl)
+    assert c.post(route, json={"path": str(corpus)}).status_code == 200
+    assert seen["generation_metrics"] is False
+    r = c.post(route, json={"path": str(corpus), "generation_metrics": True})
+    assert r.status_code == 200
+    assert seen["generation_metrics"] is True
+
+
+@pytest.mark.parametrize("route", ["/evaluate_chunking", "/recommend_config"])
+def test_generation_metrics_without_ragas_is_400(
+    client: tuple[TestClient, Path, Path], route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.mcp import service
+
+    c, _, corpus = client
+    monkeypatch.setattr(service, "ragas_installed", lambda: False)
+    r = c.post(route, json={"path": str(corpus), "generation_metrics": True})
+    assert r.status_code == 400
+    assert "chunktuner[ragas]" in r.json()["detail"]
+
+
+def test_evaluate_chunking_dry_run_generation_cost(
+    client: tuple[TestClient, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chunktuner.mcp import service
+
+    c, _, corpus = client
+    monkeypatch.setattr(service, "ragas_installed", lambda: True)
+    r = c.post(
+        "/evaluate_chunking",
+        json={
+            "path": str(corpus),
+            "dry_run": True,
+            "generate_dataset": True,
+            "generation_metrics": True,
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["generation_llm_calls"] > 0
+    assert body["generation_model"]
